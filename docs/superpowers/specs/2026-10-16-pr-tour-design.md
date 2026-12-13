@@ -150,6 +150,19 @@ Runs **inline** in the main session (same rationale as `/pr-walkthrough`: the di
 5. While the reviewer walks: on any question, run `pr-tour where` first and answer short, against the stop/line/selection they're on. Use `goto` when showing beats telling.
 6. When the reviewer says they're done with the behavior, post a short numbered list: findings (severity, one line, stop + line) and checked-and-fine items. The reviewer replies by number. Accepted findings carry their file/line forward into the review draft.
 
+#### Amendment (2026-12-13): a tour follows the execution path
+
+Steps 2 and 3 above are replaced. They built the tour around the diff and kept every explanation to ~80-character notes. In use that failed: a reviewer walking a diff-ordered tour could not tell where they were in the flow, and the notes labelled the code without explaining it (see `docs/requests/2026-12-10-pr-tour-step-mode-and-fixes.md`, item 1, and the "default tour is too sparse" section of `docs/requests/2026-12-04-pr-tour-explain-on-request.md`). The success criterion in "Goal" is unchanged; this is how it is now met:
+
+- **The path is the spine.** A tour starts at the behavior's entry point and has one stop per hop down the call chain to the result, including code the PR did not change. Pass-through hops are stops; only trivial forwarders merge into a neighbor. A changed hop is a `split` stop where it sits on the path. Churn gets one mention in the intro and no stops.
+- **The old path first** (as `base` stops) when the PR added, removed or reordered hops.
+- **`more` is required on every stop** and answers four questions: how control got here, what the code does, why it is shaped this way, and what changed. On the pivot it is a sectioned explanation with line ranges.
+- **Notes stay ~80 characters and one claim**, but the limit of three per stop is gone: one note per distinct part of the stop's logic.
+- **A vocabulary check before loading:** every domain term is the project's own word and is defined on first use.
+- **The slice intro** (which replaced step 4's one line before this amendment) names the behavior and the entry point and lists the path as a numbered map with the pivot marked.
+
+No plugin or CLI change was needed: `more`, `head` stops and `base` stops already existed. `skills/pr-tour/SKILL.md` is the current wording.
+
 **After all behaviors:** Phase 4 (cross-slice synthesis), Phase 4.5 (plain-language recap — kept short), and Phase 5 (draft, approve, post — including all posting mechanics) run in the pane exactly as `/pr-walkthrough` specifies. Phase 5 content is referenced, not duplicated: `/pr-tour` instructs Claude to follow `/pr-walkthrough`'s Phase 4–5 sections.
 
 **Teardown:** `pr-tour clear`. Offer to remove both worktrees (`git worktree remove`); remove only on confirmation. Running notes and review record follow `/pr-walkthrough`'s rules (`notesPath`, `recordDestination`).

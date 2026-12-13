@@ -205,7 +205,7 @@ your-project/
 | `/review-suggestions` | Review and apply accumulated non-blocking suggestions from `.guardian/suggestions.md`. |
 | `/pr-audit <PR#>` | Comprehensive pre-merge PR audit — Guardian-driven duplicate/impact/doc/pattern analysis plus your project's own checklists, run by a fresh subagent and posted as a marker comment. Language-agnostic (TypeScript + Python). Tailor it per project — see [PR Audit Setup](#pr-audit-setup). |
 | `/pr-walkthrough <PR#>` | A reviewer's companion (not a second audit): pins the true before-state, separates mechanical churn from real behavior change, slices the diff into vertical behaviors, and walks you through each one — then drafts and posts your review. See [PR Walkthrough Setup](#pr-walkthrough-setup). |
-| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: before/after side by side in real files (full LSP on both), short notes pinned to lines, you navigate and ask questions in the Claude pane. See [PR Tour Setup](#pr-tour-setup). |
+| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: each behavior as a tour along its execution path, from the entry point to the result, in real files (full LSP), with before/after side by side where the code changed, short notes pinned to lines and a plain explanation on every stop. You navigate and ask questions in the Claude pane. See [PR Tour Setup](#pr-tour-setup). |
 
 ## Validation Hook
 
@@ -506,7 +506,7 @@ Both skills flag a personal-looking path found in a committed config, and neithe
 
 ### PR Tour Setup
 
-`/pr-tour <PR#>` runs the same analysis as `/pr-walkthrough` but walks you through each behavior **inside your own Neovim**. Claude checks out the PR head and the merge-base as two git worktrees, so the before pane and the after pane are both real files with go-to-definition, references and hover. Each behavior arrives as a tour of stops with short notes pinned to the lines they describe; you move with `]s` / `[s`, step through a stop's notes with `]n` / `[n`, press `gL` for a stop's longer detail, and ask questions in the Claude pane — Claude reads where your cursor and selection are.
+`/pr-tour <PR#>` runs the same analysis as `/pr-walkthrough` but walks you through each behavior **inside your own Neovim**. Claude checks out the PR head and the merge-base as two git worktrees, so the before pane and the after pane are both real files with go-to-definition, references and hover. Each behavior arrives as a tour along its execution path: it starts where a user or caller starts, and each stop is the next hop down the call chain, including code the PR didn't change. Changed hops show before and after side by side. Every stop has short notes pinned to the lines they describe and a plain explanation of how control got there, what the code does, why it's shaped that way, and what changed. You move with `]s` / `[s`, step through a stop's notes with `]n` / `[n`, press `gL` for the stop's explanation, and ask questions in the Claude pane — Claude reads where your cursor and selection are.
 
 **Requirements:** Neovim ≥ 0.10, `perl` (preinstalled on macOS and most Linux), and a terminal where you can put Claude and Neovim side by side (kitty, tmux, WezTerm, …).
 
@@ -537,14 +537,14 @@ You don't need a separate check: if Neovim is missing the plugin, Claude's first
 1. Run `/pr-tour <PR#>` in Claude. It checks out the PR head and the merge-base as worktrees next to your repo (`../<repo>-pr-<N>` and `../<repo>-pr-<N>-base`). If your checkout is clean and you agree, it uses your checkout for the head instead. For dependencies, each side either gets a real install (when the PR changes dependency files) or links to your checkout's `node_modules` / `.venv`; Claude says which.
 2. When asked, open Neovim in the head worktree in a second pane (`cd <path> && nvim`). Claude finds it by itself, so there's no port or command to type.
 3. Claude posts a behavior map: the PR sliced into behaviors, with mechanical churn set aside. Reorder or drop slices in the Claude pane.
-4. Each slice loads as a tour in its own Neovim tab. Claude posts a short intro first: the problem, the solution, how many files the PR touches and how many the tour covers, and a line or two on each stop.
-5. Walk it at your own pace. `]s` / `[s` move between stops and `]n` / `[n` step through each stop's notes. The left (old code) pane is read-only. `gd`, `gr` and `K` work on both sides.
+4. Each slice loads as a tour in its own Neovim tab. Claude posts a short intro first: the behavior, the problem and the solution, the entry point, a numbered map of the path with the pivot marked, and how many files the PR touches and the tour covers.
+5. Walk it at your own pace. `]s` / `[s` move between stops, `gL` shows the stop's explanation, and `]n` / `[n` step through each stop's notes. When the PR reshaped the flow, the tour walks the old path first, then the new one. The left (old code) pane is read-only. `gd`, `gr` and `K` work on both sides.
 6. Ask anything in the Claude pane. Claude reads your stop, file, line and visual selection first, so "what does this do?" about selected lines just works, even after you leave visual mode. It may jump you to another spot; the next `]s` / `[s` brings you back to your stop.
 7. When you're done with a slice, Claude lists its findings (severity, confidence, introduced by this PR or inherited). Reply by number ("1 yes, 2 no"). Accepted findings become inline review comments.
 8. After the last slice, Claude writes a short recap and drafts your review. Nothing is posted without your approval.
 9. Teardown: Claude clears the tour (closes the tab, removes the notes, keeps the language server your own buffers use). It offers to remove each worktree it created, and removes them only if you say yes.
 
-**Keys:** `]s` / `[s` move between stops. `]n` / `[n` step through the current stop's notes in reading order, across both panes, and show each one in full as `note 2/3: …`; the arrival message shows how many notes the stop has. `gL` shows the cursor line's notes in full plus the stop's detail.
+**Keys:** `]s` / `[s` move between stops. `]n` / `[n` step through the current stop's notes in reading order, across both panes, and show each one in full as `note 2/3: …`; the arrival message shows how many notes the stop has. `gL` shows the stop's explanation, plus the cursor line's notes in full.
 
 `]s` / `[s` replace spell-error navigation only inside the tour tab; everywhere else they keep their usual meaning. After Claude jumps you somewhere outside the tour (a `goto`), the first `]s` / `[s` takes you back to the stop you were on.
 
