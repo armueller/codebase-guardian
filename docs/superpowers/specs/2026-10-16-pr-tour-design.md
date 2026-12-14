@@ -64,7 +64,7 @@ Bash. Every subcommand prints a single JSON object to stdout — `{"ok": true, .
 | Subcommand | Behavior |
 |---|---|
 | `attach <headRoot>` | Discover the Neovim instance whose `getcwd()` is inside `headRoot`. Writes state to `$TMPDIR/pr-tour/<hash-of-headRoot>.json` (`{socket, headRoot, pid}`). Zero matches → error naming the path to open Neovim in. Multiple → error listing them (pid + cwd). |
-| `load <tour.json> [--stop N]` | Calls the plugin's loader with the file path (never inline JSON — avoids shell quoting). Returns the plugin's validation report: stop count, finding count, any dropped notes/stops with reasons, the stop shown (`stop`) and `notReloaded`. Reloading a tour with the same title keeps the current stop (capped at the new stop count); `--stop N` shows stop N instead and fails, changing nothing, when N is outside the tour. Every load re-reads open worktree files that changed on disk; a buffer with unsaved edits is kept and listed in `notReloaded` until it is saved or re-read. (Amended 2026-12-14.) |
+| `load <tour.json> [--stop N]` | Calls the plugin's loader with the file path (never inline JSON — avoids shell quoting). Returns the plugin's validation report: stop count, finding count, any dropped notes/stops with reasons, `warnings` for corrected values, the stop shown (`stop`) and `notReloaded`. Reloading a tour with the same title keeps the current stop (capped at the new stop count); `--stop N` shows stop N instead and fails, changing nothing, when N is outside the tour. Every load re-reads open worktree files that changed on disk; a buffer with unsaved edits is kept and listed in `notReloaded` until it is saved or re-read. (Amended 2026-12-14.) |
 | `where` | Returns current stop index + title, active side (`base`/`head`), file, cursor line, and last visual selection `{file, side, startLine, endLine, text, ageSeconds}` or null. |
 | `goto <file> <line> [--before]` | Jump the tour tab to a location on the head side (or base side with `--before`). Does not change the current stop. |
 | `clear` | Remove all notes, close the tour tab, unset tour keymaps. |
@@ -119,6 +119,8 @@ A tour without `baseRoot` (absent or `null`) is head-only: it has no before-side
 
 #### Validation (`load`)
 
+*Amended 2026-12-14: the report has two lists. `dropped` holds what was removed (a note or a whole stop), and means the tour needs fixing. `warnings` holds what was corrected and kept, which today is an `endLine` before `line` or past the end of the file; a tour with only warnings is fine to present. Before this, both went into `dropped`, so a harmless clamp forced a fix and a reload.*
+
 Dropped with a reason in the report, never silently: a note whose `line` is beyond EOF, a note on a side the view doesn't show, a `finding` without `severity`, a stop whose file doesn't exist on its side (whole stop dropped). Unknown `version` → `load` fails outright. If every stop is dropped, `load` fails.
 
 #### Rendering
@@ -150,7 +152,7 @@ Runs **inline** in the main session (same rationale as `/pr-walkthrough`: the di
 1. Do the full Phase 3 analysis (before + why, the change, call chain down, back up, untouched callers, reviewer's bench, prior-artifact adjudication) — same rigor, same verification rules.
 2. Encode it as a tour: before-state and pivot stops as `split`; call-chain hops in unchanged files as `head`; deleted code as `base`. Findings become `finding` notes on their lines. "Checked and fine" items become `explain` notes where they have an anchor. Surprising or load-bearing hops get their own stop.
 3. **Note discipline:** each note ≤ ~80 characters, one claim, plain words (the plain-over-dense rule applies with more force). Anything longer goes in the stop's `more`, or waits until asked.
-4. Write the tour to the scratchpad, `pr-tour load`. If the report lists dropped items, fix and reload. Then say **one line** in the pane: `Behavior N loaded: K stops, F findings.`
+4. Write the tour to the scratchpad, `pr-tour load`. If the report lists dropped items, fix and reload (warnings alone do not need a reload). Then say **one line** in the pane: `Behavior N loaded: K stops, F findings.`
 5. While the reviewer walks: on any question, run `pr-tour where` first and answer short, against the stop/line/selection they're on. Use `goto` when showing beats telling.
 6. When the reviewer says they're done with the behavior, post a short numbered list: findings (severity, one line, stop + line) and checked-and-fine items. The reviewer replies by number. Accepted findings carry their file/line forward into the review draft.
 
@@ -178,7 +180,7 @@ No plugin or CLI change was needed: `more`, `head` stops and `base` stops alread
 | No Neovim in head worktree | `attach` errors with the path to open; skill waits / offers `/pr-walkthrough`. |
 | Several Neovims in head worktree | `attach` lists them; reviewer closes one or sets `PR_TOUR_NVIM_SOCKET`. |
 | Neovim closed/restarted mid-review | CLI re-discovers once; else errors with re-attach instruction. Tour reload restores state. |
-| Bad tour content | `load` drops and reports; Claude fixes and reloads. |
+| Bad tour content | `load` drops and reports; Claude fixes and reloads. A value it could correct is kept and reported under `warnings`. |
 | Lua error | Caught by `pcall`, returned as `{ok:false}`; editor unaffected. |
 | PR head moves mid-review | Worktrees are pinned to SHAs, so the tour stays coherent; Phase 5's head-SHA re-check before posting governs the review. |
 

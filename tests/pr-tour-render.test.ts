@@ -20,9 +20,27 @@ describe('pr-tour rendering', { skip: !HAS_NVIM && 'nvim not on PATH' }, () => {
 
   const load = (tour: unknown) => nv.api('load', `[==[${writeTour(fx.root, tour)}]==]`);
 
-  it('reports stop and finding counts, the stop shown, and empty dropped and notReloaded lists', () => {
+  it('reports stop and finding counts, the stop shown, and empty dropped, warnings and notReloaded lists', () => {
     const r = load(sampleTour(fx));
-    assert.deepEqual(r, { ok: true, title: 'Fixture tour', stops: 5, findings: 1, stop: 1, dropped: [], notReloaded: [] });
+    assert.deepEqual(r, { ok: true, title: 'Fixture tour', stops: 5, findings: 1, stop: 1, dropped: [], warnings: [], notReloaded: [] });
+  });
+
+  it('a load result carries warnings next to dropped, also when the load fails', () => {
+    const t = sampleTour(fx);
+    t.stops[2].endLine = 50;
+    t.stops[3].view = 'nope';
+    const r = load(t);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.warnings, ['stop 3: endLine 50 is past the end; using 12']);
+    assert.deepEqual(r.dropped, ['stop 4 dropped: unknown view: nope']);
+    const failed = load({ ...sampleTour(fx), stops: [{ view: 'nope', line: 1 }] });
+    assert.equal(failed.ok, false);
+    assert.deepEqual(failed.dropped, ['stop 1 dropped: unknown view: nope']);
+    assert.deepEqual(failed.warnings, []);
+    const unreadable = nv.api('load', `[==[${fx.root}/missing.json]==]`);
+    assert.deepEqual([unreadable.ok, unreadable.dropped, unreadable.warnings], [false, [], []]);
+    const badStop = nv.api('load', `{ path = [==[${writeTour(fx.root, t)}]==], stop = 9 }`);
+    assert.deepEqual([badStop.ok, badStop.warnings], [false, ['stop 3: endLine 50 is past the end; using 12']]);
   });
 
   it('opens the first stop as a diff split in its own tab', () => {

@@ -66,7 +66,9 @@ local function note_problem(note, view, counts)
 end
 
 --- Validate one stop. Returns the normalized stop, or nil plus the reason it was dropped.
-local function validate_stop(roots, stop, i, drop)
+--- `drop` reports a note that was removed; `warn` reports a value that was
+--- corrected while the stop was kept.
+local function validate_stop(roots, stop, i, drop, warn)
   if type(stop) ~= "table" then return nil, "not an object" end
   if not VIEW_SIDES[stop.view] then return nil, "unknown view: " .. tostring(stop.view) end
   local paths, counts = {}, {}
@@ -95,10 +97,10 @@ local function validate_stop(roots, stop, i, drop)
   if is_nil(end_line) then
     end_line = line
   elseif type(end_line) ~= "number" or end_line < line then
-    drop(("stop %d: endLine %s is invalid; using line %d"):format(i, tostring(end_line), line))
+    warn(("stop %d: endLine %s is invalid; using line %d"):format(i, tostring(end_line), line))
     end_line = line
   elseif end_line > counts[focus] then
-    drop(("stop %d: endLine %d is past the end; using %d"):format(i, end_line, counts[focus]))
+    warn(("stop %d: endLine %d is past the end; using %d"):format(i, end_line, counts[focus]))
     end_line = counts[focus]
   end
 
@@ -130,35 +132,38 @@ local function validate_stop(roots, stop, i, drop)
   }
 end
 
---- Validate a decoded tour. Returns (tour, nil, dropped) or (nil, err, dropped);
---- `dropped` lists every note or stop removed, with the reason.
+--- Validate a decoded tour. Returns (tour, nil, dropped, warnings) or
+--- (nil, err, dropped, warnings). `dropped` lists every note or stop removed,
+--- with the reason: the tour needs fixing. `warnings` lists every value that
+--- was corrected and kept: the tour is usable as loaded.
 --- `roots.base` is nil for a head-only tour (no baseRoot in the file).
 function M.validate(raw)
-  local dropped = {}
+  local dropped, warnings = {}, {}
   local function drop(msg) dropped[#dropped + 1] = msg end
-  if type(raw) ~= "table" then return nil, "tour must be a JSON object", dropped end
-  if raw.version ~= 1 then return nil, "unsupported tour version: " .. tostring(raw.version), dropped end
-  if type(raw.headRoot) ~= "string" then return nil, "headRoot is required and must be a string", dropped end
+  local function warn(msg) warnings[#warnings + 1] = msg end
+  if type(raw) ~= "table" then return nil, "tour must be a JSON object", dropped, warnings end
+  if raw.version ~= 1 then return nil, "unsupported tour version: " .. tostring(raw.version), dropped, warnings end
+  if type(raw.headRoot) ~= "string" then return nil, "headRoot is required and must be a string", dropped, warnings end
   -- No baseRoot means a head-only tour: there is no before-side to show.
   local has_base = not is_nil(raw.baseRoot)
   if has_base and type(raw.baseRoot) ~= "string" then
-    return nil, "baseRoot must be a string when given", dropped
+    return nil, "baseRoot must be a string when given", dropped, warnings
   end
   if type(raw.stops) ~= "table" or #raw.stops == 0 then
-    return nil, "stops must be a non-empty array", dropped
+    return nil, "stops must be a non-empty array", dropped, warnings
   end
   local roots = { head = vim.fs.normalize(raw.headRoot), base = has_base and vim.fs.normalize(raw.baseRoot) or nil }
   local stops = {}
   for i, stop in ipairs(raw.stops) do
-    local ok, reason = validate_stop(roots, stop, i, drop)
+    local ok, reason = validate_stop(roots, stop, i, drop, warn)
     if ok then
       stops[#stops + 1] = ok
     else
       drop(("stop %d dropped: %s"):format(i, reason))
     end
   end
-  if #stops == 0 then return nil, "every stop was dropped", dropped end
-  return { title = type(raw.title) == "string" and raw.title or "", roots = roots, stops = stops }, nil, dropped
+  if #stops == 0 then return nil, "every stop was dropped", dropped, warnings end
+  return { title = type(raw.title) == "string" and raw.title or "", roots = roots, stops = stops }, nil, dropped, warnings
 end
 
 --- Read and JSON-decode a tour file. Returns the raw table, or nil plus an error.

@@ -17,12 +17,12 @@ describe('pr-tour tour validation', { skip: !HAS_NVIM && 'nvim not on PATH' }, (
   });
 
   const validateFile = (p: string) =>
-    nv.lua<{ ok: boolean; err?: string; dropped: string[]; stops?: any[] }>(`
+    nv.lua<{ ok: boolean; err?: string; dropped: string[]; warnings: string[]; stops?: any[] }>(`
       local T = require('pr-tour.tour')
       local raw, read_err = T.read([==[${p}]==])
-      if not raw then return { ok = false, err = read_err, dropped = {} } end
-      local t, err, dropped = T.validate(raw)
-      return { ok = t ~= nil, err = err, dropped = dropped, stops = t and t.stops or nil }`);
+      if not raw then return { ok = false, err = read_err, dropped = {}, warnings = {} } end
+      local t, err, dropped, warnings = T.validate(raw)
+      return { ok = t ~= nil, err = err, dropped = dropped, warnings = warnings, stops = t and t.stops or nil }`);
   const validate = (tour: unknown) => validateFile(writeTour(fx.root, tour));
 
   it('accepts a tour covering every view', () => {
@@ -87,17 +87,31 @@ describe('pr-tour tour validation', { skip: !HAS_NVIM && 'nvim not on PATH' }, (
     assert.deepEqual(validate(t).dropped, ['stop 6 dropped: line 99 is outside the head file (12 lines)']);
   });
 
-  it('keeps a stop with a bad endLine, reporting the correction', () => {
+  it('keeps a stop with a bad endLine and reports the correction as a warning, not a drop', () => {
     const t = sampleTour(fx);
     t.stops[0].endLine = 2;
     t.stops[2].endLine = 50;
     const r = validate(t);
     assert.equal(r.stops![0].endLine, 6);
     assert.equal(r.stops![2].endLine, 12);
-    assert.deepEqual(r.dropped, [
+    assert.deepEqual(r.warnings, [
       'stop 1: endLine 2 is invalid; using line 6',
       'stop 3: endLine 50 is past the end; using 12',
     ]);
+    assert.deepEqual(r.dropped, []);
+  });
+
+  it('reports an adjustment and a removal in separate lists', () => {
+    const t = sampleTour(fx);
+    t.stops[2].endLine = 50;
+    t.stops[2].notes.push({ side: 'head', line: 99, kind: 'explain', text: 'past the end' });
+    const r = validate(t);
+    assert.deepEqual(r.warnings, ['stop 3: endLine 50 is past the end; using 12']);
+    assert.deepEqual(r.dropped, ['stop 3 note 2 dropped: line 99 is outside the head file (12 lines)']);
+  });
+
+  it('has an empty warnings list when nothing was adjusted', () => {
+    assert.deepEqual(validate(sampleTour(fx)).warnings, []);
   });
 
   it('fails on an unsupported version', () => {
@@ -111,6 +125,7 @@ describe('pr-tour tour validation', { skip: !HAS_NVIM && 'nvim not on PATH' }, (
     assert.equal(r.ok, false);
     assert.equal(r.err, 'every stop was dropped');
     assert.deepEqual(r.dropped, ['stop 1 dropped: unknown view: nope']);
+    assert.deepEqual(r.warnings, []);
   });
 
   it('fails on invalid JSON', () => {

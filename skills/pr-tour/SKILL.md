@@ -116,6 +116,7 @@ Write the tour to the scratchpad as `tour-<slice-number>.json`:
 - `baseRoot` is left out when there is no before-side (a feature tour, or a step that only adds files). Such a tour is head-only: every stop is `view: "head"`, and a `split` or `base` stop is dropped. Never point `baseRoot` at the same directory as `headRoot`: every file would open read-only.
 - `line` / `endLine` are the focus range (`line` is required; it must exist in the file) on the head side (base side for `view: "base"`).
 - A `split` stop needs both files to exist; a stop whose file is missing is dropped.
+- An `endLine` before `line` or past the end of the file is corrected, and reported as a warning.
 - Notes: `side` must be a side the view shows. `kind` is `explain` or `finding`; findings need `severity` `low` / `med` / `high`.
 
 **Every stop explains itself: `more` is required.** It is what the reviewer reads with `gL` on arriving at a stop. Plain markdown, four labelled parts, a sentence or a short paragraph each:
@@ -139,7 +140,12 @@ On the pivot, **Does** is a sectioned explanation: the function split into its p
 
 ### 3c. Load and hand over
 
-Run `$PRT load <tour.json>`. If `dropped` is non-empty, fix the tour and reload — never present a tour with dropped items. Then post the slice intro and stop. It is what the reviewer reads before walking, so it sets up the path:
+Run `$PRT load <tour.json>`. The result has two lists, and they mean different things:
+
+- **`dropped`**: a stop or a note was removed. Fix the tour and reload. Never present a tour with dropped items.
+- **`warnings`**: a value was corrected and the stop was kept, for example `stop 6: endLine 203 is past the end; using 202`. The tour is usable as loaded. Read each warning; fix the tour and reload only when the corrected value is not what you meant (a focus range cut short of the code it should cover, say).
+
+Then post the slice intro and stop. It is what the reviewer reads before walking, so it sets up the path:
 
 ```
 Behavior 2 loaded: route by header sniffing
@@ -289,6 +295,7 @@ For understanding how existing code works. Nothing is being changed or reviewed,
 | `not attached` / Neovim gone and re-discovery failed | Ask the reviewer to reopen Neovim in `headRoot`, `$PRT attach`, then reload the current tour file — all tour state is in the file. |
 | `did not respond within Ns` | Neovim is probably waiting at a prompt. Ask them to press Esc in Neovim, then retry. |
 | `dropped` items on load | Fix the tour and reload. |
+| `warnings` on load | Nothing was removed. Read them; reload only if a corrected value is wrong (3c). |
 | `this tour has no base side` | `goto --before` on a head-only tour. There is no old code to point at; point at the head file. |
 | `stop N is outside the tour` | `--stop` named a stop the tour does not have; nothing was changed. Reload with a number from 1 to the stop count. |
 | `no tour loaded` (e.g. Neovim restarted and the CLI re-discovered it silently) | Reload the current tour file with `$PRT load <tour.json>`. |

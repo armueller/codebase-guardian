@@ -64,12 +64,12 @@ end
 local function do_load(args)
   if type(args) ~= "table" then args = { path = args } end
   local raw, read_err = tour.read(args.path)
-  if not raw then return { ok = false, error = read_err, dropped = {} } end
-  local t, err, dropped = tour.validate(raw)
-  if not t then return { ok = false, error = err, dropped = dropped } end
+  if not raw then return { ok = false, error = read_err, dropped = {}, warnings = {} } end
+  local t, err, dropped, warnings = tour.validate(raw)
+  if not t then return { ok = false, error = err, dropped = dropped, warnings = warnings } end
   -- Decided before anything is torn down, so a bad stop leaves the loaded tour as it was.
   local index, stop_err = pick_stop(t, args.stop)
-  if not index then return { ok = false, error = stop_err, dropped = dropped } end
+  if not index then return { ok = false, error = stop_err, dropped = dropped, warnings = warnings } end
   render.stop()
   state.tour = t
   state.real_roots = {
@@ -87,6 +87,7 @@ local function do_load(args)
     findings = count_findings(t),
     stop = index,
     dropped = dropped,
+    warnings = warnings,
     notReloaded = not_reloaded,
   }
 end
