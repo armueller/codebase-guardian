@@ -71,6 +71,9 @@ local function validate_stop(roots, stop, i, drop)
   if not VIEW_SIDES[stop.view] then return nil, "unknown view: " .. tostring(stop.view) end
   local paths, counts = {}, {}
   for _, side in ipairs(VIEW_SIDES[stop.view]) do
+    if not roots[side] then
+      return nil, ("view '%s' shows the %s side, but this tour has no %sRoot"):format(stop.view, side, side)
+    end
     local p = M.side_path(roots, stop, side)
     if not p then
       if stop.view == "split" and side == "base" then
@@ -129,18 +132,22 @@ end
 
 --- Validate a decoded tour. Returns (tour, nil, dropped) or (nil, err, dropped);
 --- `dropped` lists every note or stop removed, with the reason.
+--- `roots.base` is nil for a head-only tour (no baseRoot in the file).
 function M.validate(raw)
   local dropped = {}
   local function drop(msg) dropped[#dropped + 1] = msg end
   if type(raw) ~= "table" then return nil, "tour must be a JSON object", dropped end
   if raw.version ~= 1 then return nil, "unsupported tour version: " .. tostring(raw.version), dropped end
-  if type(raw.headRoot) ~= "string" or type(raw.baseRoot) ~= "string" then
-    return nil, "headRoot and baseRoot are required strings", dropped
+  if type(raw.headRoot) ~= "string" then return nil, "headRoot is required and must be a string", dropped end
+  -- No baseRoot means a head-only tour: there is no before-side to show.
+  local has_base = not is_nil(raw.baseRoot)
+  if has_base and type(raw.baseRoot) ~= "string" then
+    return nil, "baseRoot must be a string when given", dropped
   end
   if type(raw.stops) ~= "table" or #raw.stops == 0 then
     return nil, "stops must be a non-empty array", dropped
   end
-  local roots = { head = vim.fs.normalize(raw.headRoot), base = vim.fs.normalize(raw.baseRoot) }
+  local roots = { head = vim.fs.normalize(raw.headRoot), base = has_base and vim.fs.normalize(raw.baseRoot) or nil }
   local stops = {}
   for i, stop in ipairs(raw.stops) do
     local ok, reason = validate_stop(roots, stop, i, drop)

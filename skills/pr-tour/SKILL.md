@@ -1,6 +1,6 @@
 ---
 name: pr-tour
-description: Guided PR review inside the reviewer's own Neovim. Runs the same analysis as pr-walkthrough (true before-state, churn quarantine, behavior slices, full per-slice analysis), then delivers each behavior as a tour along its execution path, from the entry point to the result — real files with full LSP, before/after side by side where the code changed, short notes pinned to the lines they describe and a plain explanation on every stop — while the reviewer navigates at their own pace and asks questions in the Claude pane. Requires Neovim with the pr-tour plugin; offers pr-walkthrough instead, never falls back silently.
+description: Guided PR review inside the reviewer's own Neovim; also tours one step of work in progress (`step`) or an existing feature (`feature <what>`). Runs the same analysis as pr-walkthrough (true before-state, churn quarantine, behavior slices, full per-slice analysis), then delivers each behavior as a tour along its execution path, from the entry point to the result — real files with full LSP, before/after side by side where the code changed, short notes pinned to the lines they describe and a plain explanation on every stop — while the reviewer navigates at their own pace and asks questions in the Claude pane. Requires Neovim with the pr-tour plugin; offers pr-walkthrough instead, never falls back silently.
 allowed-tools: Bash, Read, Write, Glob, Grep, Agent, WebFetch, AskUserQuestion, mcp__codebase-guardian__search, mcp__codebase-guardian__callers, mcp__codebase-guardian__callees, mcp__codebase-guardian__impact, mcp__codebase-guardian__search_doc_sections, mcp__codebase-guardian__search_comments, mcp__codebase-guardian__list_domains, mcp__codebase-guardian__list_tags, mcp__codebase-guardian__index_status
 ---
 
@@ -11,6 +11,18 @@ allowed-tools: Bash, Read, Write, Glob, Grep, Agent, WebFetch, AskUserQuestion, 
 **A tour is for understanding the code, not for listing changes.** The reviewer should finish a tour able to say how the behavior works, why it is built that way, and what the PR changed. So a tour follows one behavior along its execution path, starting where a user or caller starts, and explains every hop in plain terms, including code the PR did not touch. The diff is shown where it sits on that path. It is not what the tour is organized around.
 
 **The analysis is identical to `/pr-walkthrough`. Only the delivery changes.**
+
+## Modes
+
+The argument picks the mode. Everything below this section describes PR review; the two other modes have their own sections near the end, which say what they replace.
+
+| Argument | Mode | What it is for |
+|---|---|---|
+| a PR number or URL | **PR review** | Reviewing a pull request. The rest of this file. |
+| `step` | **Step review** | Reviewing one step of work in progress, before it is committed. See "Step-review mode". |
+| `feature <what>` | **Feature tour** | Understanding code that already exists. Nothing is being reviewed. See "Feature-tour mode". |
+
+With no argument, ask which one. All three build the tour the same way (3b) and walk it the same way (3c load, 3d).
 
 ## Load the shared core first
 
@@ -101,6 +113,7 @@ Write the tour to the scratchpad as `tour-<slice-number>.json`:
 
 - `view` is required: `split` (changed file), `head` (file the PR does not change, or adds), `base` (file the PR deletes).
 - `file` is relative to `headRoot`; `baseFile` is relative to `baseRoot`, defaults to `file`, and is `null` for added files (use `view: "head"` for those).
+- `baseRoot` is left out when there is no before-side (a feature tour, or a step that only adds files). Such a tour is head-only: every stop is `view: "head"`, and a `split` or `base` stop is dropped. Never point `baseRoot` at the same directory as `headRoot`: every file would open read-only.
 - `line` / `endLine` are the focus range (`line` is required; it must exist in the file) on the head side (base side for `view: "base"`).
 - A `split` stop needs both files to exist; a stop whose file is missing is dropped.
 - Notes: `side` must be a side the view shows. `kind` is `explain` or `finding`; findings need `severity` `low` / `med` / `high`.
@@ -196,6 +209,79 @@ Cross-slice synthesis, the plain-language recap, and draft / approve / post all 
 2. Offer to remove each worktree you created; remove only on confirmation. First delete the dependency symlinks you made in it with `unlink <worktree>/<relative path>`, one per link: git counts a symlink as an untracked file (a `node_modules/` ignore rule matches only directories), so `git worktree remove` refuses while one is there. Never `rm -rf` a link, and never pass a path ending in `/` — that follows the link and deletes the main checkout's copy. Then `git worktree remove <path>`; if it still refuses, show `git -C <path> status --porcelain` and ask — never `--force` on your own. Never remove the main checkout. If the head side was the main checkout, offer to switch it back to the branch it was on.
 3. Notes and the review record follow the core's Review record section.
 
+## Step-review mode
+
+For one step of work in progress: the reviewer wants to understand and approve what was just built before the next step starts. There is no PR. Skip the core's Phase 0 ref work, Phases 1–2 and Phases 4–5, and never post anything. The tour itself is built and walked exactly as 3b–3d say.
+
+**1. The before-side is a snapshot from before this step, not from before the whole piece of work.** Comparing every step against the starting point shows the earlier steps' changes again in each later tour.
+
+| Situation | Snapshot |
+|---|---|
+| The step is not committed, and the tree was clean when it began | `HEAD` |
+| The step is already committed | the commit before the step's first commit |
+| The tree already had uncommitted changes when the step began | the SHA printed by `git stash create`, run **before the step's first edit** |
+
+`git stash create` records the tracked files' current state as a commit and changes nothing in the working tree. It prints nothing when there is nothing to record; use `HEAD` then. It does not include untracked files, so a file that was new and untracked before the step shows as added by the step; say so in the intro when it applies. If the step has begun and no snapshot was taken on a dirty tree, tell the reviewer the before-side is `HEAD` and which earlier changes it will therefore show.
+
+Check the snapshot out at `../<repo>-step-base`: `git worktree add --detach ../<repo>-step-base <sha>`. If the path exists from an earlier step, remove it first (Teardown rules) and add it again at the new SHA. Link dependencies into it as Setup step 3 says for the base side. This is `baseRoot`.
+
+If the step only adds files and changes no existing one, there is no before-side: leave `baseRoot` out and skip the worktree.
+
+**2. The head side is the live working tree** (`headRoot` = the checkout the step was built in), uncommitted changes included. Attach as Setup step 4 says.
+
+**3. Analyze** as 3a says, for this step's behavior only. Fix any problem you find before building the tour: the reviewer should not be shown a defect you already know about. A `finding` note is only for something the reviewer has to decide, such as a trade-off or a rule the step could not satisfy.
+
+**4. Build, load and hand over** as 3b and 3c say, with this intro in place of the slice intro:
+
+```
+Step 3 loaded: a reload keeps the current stop
+
+Goal: reloading a tour should not send the reviewer back to stop 1.
+Behavior changes: a tour loaded again under the same title opens on the stop the reviewer
+was on. `load --stop N` opens stop N.
+Deleted: nothing.
+Checks: 88 pr-tour tests pass (12 new). Typecheck clean. Full suite: 534 pass, 14 fail;
+the same 14 fail without this step.
+
+Entry point: `pr-tour load`, handled by cmd_load in scripts/pr-tour.
+
+The path:
+1. scripts/pr-tour:cmd_load (split) — ...
+2. init.lua:do_load (split) — PIVOT. ...
+
+Before-side: HEAD (4f2a91c), the commit before this step.
+6 stops.
+```
+
+- **Goal**: what the step is for, in one sentence.
+- **Behavior changes**: everything a user or caller will observe differently. Write "none" for a pure refactor.
+- **Deleted**: functions, files, options or behavior the step removed. Write "nothing" when that is so.
+- **Checks**: each check that was run and its real result, with counts. A check that was not run is listed as not run. A failure is listed with whether it also fails without the step.
+- **Entry point** and **The path**: as in the slice intro.
+- **Before-side**: what the left pane is, by SHA and in words.
+
+**5. While they walk**: 3d. When a fix changes files the reviewer has open, reload the tour; the load re-reads them.
+
+**6. Outcome.** When the reviewer is done, the step ends one of two ways:
+- **approved**, in the reviewer's words. Only then is the step committed, if committing is part of the work.
+- **a numbered list of changes** to make before the next step. Make them, reload, and ask again. Do not start the next step.
+
+There is no findings list, recap, draft review or review record.
+
+**7. Teardown**: `$PRT clear`, then remove `../<repo>-step-base` by the Teardown rules (unlink dependency links first). In a run of steps, removing it without asking is fine once the reviewer has been told at the first step that each step's snapshot worktree is temporary.
+
+## Feature-tour mode
+
+For understanding how existing code works. Nothing is being changed or reviewed, so there is no before-side, no findings, and no review. Skip the core except the plain-over-dense rules of its Phase 3 ("Rules for this phase").
+
+1. **Workspace**: `headRoot` is the checkout the reviewer names (usually the one they are in). No worktrees, no `baseRoot`. Attach as Setup step 4 says.
+2. **Scope it**: agree on one behavior and its entry point ("what happens when a file is uploaded"). A feature with several behaviors gets one tour each.
+3. **Analyze**: trace the behavior from its entry point to its result, and back up to its callers, with the index tools and by reading the code. Verify each hop in the file; do not write a stop from memory.
+4. **Build** as 3b says, with these differences: every stop is `view: "head"`; there is no pivot unless one hop holds the decision the whole behavior turns on; `more` has **From**, **Does** and **Why**, and no **Changed**; there are no `finding` notes. If you notice a real defect, say it in the pane, outside the tour.
+5. **Load and hand over** as 3c says. The intro has **Behavior**, **Entry point**, **The path** and the stop count. No Problem, Solution or Scope.
+6. **While they walk**: 3d.
+7. **End**: when they are done, `$PRT clear`. Nothing else to tear down.
+
 ## When the CLI reports a problem
 
 | CLI error | Do |
@@ -203,5 +289,6 @@ Cross-slice synthesis, the plain-language recap, and draft / approve / post all 
 | `not attached` / Neovim gone and re-discovery failed | Ask the reviewer to reopen Neovim in `headRoot`, `$PRT attach`, then reload the current tour file — all tour state is in the file. |
 | `did not respond within Ns` | Neovim is probably waiting at a prompt. Ask them to press Esc in Neovim, then retry. |
 | `dropped` items on load | Fix the tour and reload. |
+| `this tour has no base side` | `goto --before` on a head-only tour. There is no old code to point at; point at the head file. |
 | `stop N is outside the tour` | `--stop` named a stop the tour does not have; nothing was changed. Reload with a number from 1 to the stop count. |
 | `no tour loaded` (e.g. Neovim restarted and the CLI re-discovered it silently) | Reload the current tour file with `$PRT load <tour.json>`. |

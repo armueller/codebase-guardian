@@ -251,6 +251,9 @@ end
 function M.jump(args)
   if not state.tour then return { ok = false, error = "no tour loaded" } end
   local side = args.before and "base" or "head"
+  if not state.tour.roots[side] then
+    return { ok = false, error = "this tour has no base side (no baseRoot)" }
+  end
   local path = vim.fs.normalize(state.tour.roots[side] .. "/" .. tostring(args.file))
   local n = tour.file_lines(path)
   if not n then return { ok = false, error = side .. " file not found: " .. path } end

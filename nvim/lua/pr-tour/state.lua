@@ -9,7 +9,7 @@ function M.reset()
   M.decorated = {} -- buffer -> true for buffers holding pr-tour extmarks
   M.notes = {} -- buffer -> line -> { {label, hl, trimmed} } for the current stop's notes
   M.stale = {} -- buffer -> true when its file changed on disk but unsaved edits kept it from being re-read
-  M.real_roots = {} -- side -> realpath of that worktree
+  M.real_roots = {} -- side -> realpath of that worktree; no base entry for a head-only tour
   M.shown_at = nil -- "win:line" where the last show() put the cursor
   M.away = false -- true after a jump moved the reviewer off the current stop
   M.note_index = 0 -- the current stop's note ]n / [n last moved to (0 = none yet)

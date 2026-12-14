@@ -113,6 +113,10 @@ Field rules:
 - `notes[].kind` — `explain` or `finding`. `severity` (`low`/`med`/`high`) required for `finding`, ignored otherwise.
 - `more` — optional.
 
+#### Amendment (2026-12-14): `baseRoot` is optional
+
+A tour without `baseRoot` (absent or `null`) is head-only: it has no before-side. A `split` or `base` stop in such a tour is dropped with a reason, and `goto --before` returns an error. This exists because a head-only tour otherwise has to invent a base root, and a base root equal to the head root makes every file read-only (the base side is checked first when a path is classified). `headRoot` stays required.
+
 #### Validation (`load`)
 
 Dropped with a reason in the report, never silently: a note whose `line` is beyond EOF, a note on a side the view doesn't show, a `finding` without `severity`, a stop whose file doesn't exist on its side (whole stop dropped). Unknown `version` → `load` fails outright. If every stop is dropped, `load` fails.
@@ -201,3 +205,17 @@ No plugin or CLI change was needed: `more`, `head` stops and `base` stops alread
   ```
 - Add `pr-tour` to the skills list in the README and CLAUDE.md project structure.
 - Bump `package.json` (and `.claude-plugin/plugin.json` for publishing) so the bootstrap rebuilds and `app/nvim` appears.
+
+## Amendment (2026-12-14): step-review and feature-tour modes
+
+`/pr-tour` has three modes, chosen by its argument. PR review is the design above. The other two reuse how a tour is built and walked (the execution-path amendment) and drop everything about a PR.
+
+**Step review (`step`)** is for one step of work in progress, reviewed before it is committed.
+- The head side is the live working tree. The base side is a snapshot from before *this* step: `HEAD` when the step is uncommitted on a clean start, the commit before the step's first commit when it is already committed, or the SHA from `git stash create` taken before the first edit when the tree was already dirty. It is checked out at `../<repo>-step-base`. In the trial that led to this mode, every step was compared against the start of the whole rework, so each later tour showed the earlier steps again.
+- A step that only adds files has no before-side and is a head-only tour.
+- The intro states the step's goal, its behavior changes, what it deleted and the checks it passed, then the entry point and path.
+- The outcome is "approved" or a numbered list of changes to make before the next step. There are no Phases 0–2 or 4–5, no findings list, and no posting.
+
+**Feature tour (`feature <what>`)** is for understanding existing code. It is head-only, every stop is `view: "head"`, a stop's explanation has no "Changed" part, and there are no findings or review.
+
+The planned plan-and-build skill uses step review as its review gate.

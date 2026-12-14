@@ -72,7 +72,10 @@ local function do_load(args)
   if not index then return { ok = false, error = stop_err, dropped = dropped } end
   render.stop()
   state.tour = t
-  state.real_roots = { base = vim.uv.fs_realpath(t.roots.base), head = vim.uv.fs_realpath(t.roots.head) }
+  state.real_roots = {
+    base = t.roots.base and vim.uv.fs_realpath(t.roots.base) or nil,
+    head = vim.uv.fs_realpath(t.roots.head),
+  }
   render.start()
   nav.attach(config.keys)
   local not_reloaded = render.refresh_buffers()

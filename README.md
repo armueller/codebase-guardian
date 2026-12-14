@@ -205,7 +205,7 @@ your-project/
 | `/review-suggestions` | Review and apply accumulated non-blocking suggestions from `.guardian/suggestions.md`. |
 | `/pr-audit <PR#>` | Comprehensive pre-merge PR audit — Guardian-driven duplicate/impact/doc/pattern analysis plus your project's own checklists, run by a fresh subagent and posted as a marker comment. Language-agnostic (TypeScript + Python). Tailor it per project — see [PR Audit Setup](#pr-audit-setup). |
 | `/pr-walkthrough <PR#>` | A reviewer's companion (not a second audit): pins the true before-state, separates mechanical churn from real behavior change, slices the diff into vertical behaviors, and walks you through each one — then drafts and posts your review. See [PR Walkthrough Setup](#pr-walkthrough-setup). |
-| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: each behavior as a tour along its execution path, from the entry point to the result, in real files (full LSP), with before/after side by side where the code changed, short notes pinned to lines and a plain explanation on every stop. You navigate and ask questions in the Claude pane. See [PR Tour Setup](#pr-tour-setup). |
+| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: each behavior as a tour along its execution path, from the entry point to the result, in real files (full LSP), with before/after side by side where the code changed, short notes pinned to lines and a plain explanation on every stop. You navigate and ask questions in the Claude pane. `/pr-tour step` tours one step of work in progress against a snapshot from before that step; `/pr-tour feature <what>` tours existing code. See [PR Tour Setup](#pr-tour-setup). |
 
 ## Validation Hook
 
@@ -547,6 +547,11 @@ You don't need a separate check: if Neovim is missing the plugin, Claude's first
 **Keys:** `]s` / `[s` move between stops. `]n` / `[n` step through the current stop's notes in reading order, across both panes, and show each one in full as `note 2/3: …`; the arrival message shows how many notes the stop has. `gL` shows the stop's explanation, plus the cursor line's notes in full.
 
 `]s` / `[s` replace spell-error navigation only inside the tour tab; everywhere else they keep their usual meaning. After Claude jumps you somewhere outside the tour (a `goto`), the first `]s` / `[s` takes you back to the stop you were on.
+
+**Two more modes.** Both build and walk the tour the same way; neither involves a PR, and nothing is posted.
+
+- `/pr-tour step` reviews one step of work in progress before it is committed. The right pane is your working tree, uncommitted changes included. The left pane is a snapshot from before that step (a temporary worktree at `../<repo>-step-base`), so each step's tour shows only that step. Claude first states the step's goal, its behavior changes, what it deleted and the checks it ran. The step ends with your approval or a list of changes to make before the next step.
+- `/pr-tour feature <what>` walks one behavior of existing code from its entry point to its result. There is no before pane and nothing is reviewed.
 
 **Key collisions:** pr-tour's keys are global mappings, and a buffer-local mapping on the same key (for example one set by an LSP `on_attach`) takes precedence inside that buffer. The default `gL` is unused by Neovim and LazyVim; if your config maps any of these keys buffer-locally, remap it, for example `opts = { keys = { more = "<leader>pm" } }`. The keys are `next`, `prev`, `more`, `next_note` and `prev_note`.
 
