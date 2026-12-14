@@ -6,7 +6,9 @@
 # --remote-expr) and calls the pr-tour Lua plugin, which does all rendering.
 #
 #   pr-tour attach <headRoot>              find the Neovim open in headRoot
-#   pr-tour load <tour.json>               render a tour; returns the validation report
+#   pr-tour load <tour.json> [--stop N]    render a tour; returns the validation report.
+#                                          Reloading a tour keeps the current stop;
+#                                          --stop N shows stop N instead
 #   pr-tour where                          current stop, side, file, cursor, selection
 #   pr-tour goto <file> <line> [--before]  point at a head-side (or base-side) location
 #   pr-tour clear                          remove the tour from Neovim
@@ -175,12 +177,19 @@ cmd_attach() {
 }
 
 cmd_load() {
-  [ $# -eq 1 ] || fail "usage: pr-tour load <tour.json>"
+  local usage="usage: pr-tour load <tour.json> [--stop N]"
+  local stop=""
+  if [ $# -eq 3 ] && [ "$2" = "--stop" ]; then
+    case "$3" in '' | *[!0-9]* | 0*) fail "stop must be a positive integer: $3" ;; esac
+    stop=", 'stop': $3"
+  elif [ $# -ne 1 ]; then
+    fail "$usage"
+  fi
   [ -f "$1" ] || fail "tour file not found: $1"
   local abs
   abs="$(resolve_dir "$(dirname "$1")")/$(basename "$1")"
   connect
-  call_lua load "$(vim_str "$abs")"
+  call_lua load "{'path': $(vim_str "$abs")$stop}"
 }
 
 cmd_where() {

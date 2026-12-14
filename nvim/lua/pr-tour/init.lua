@@ -44,18 +44,48 @@ local function count_findings(t)
   return n
 end
 
-local function do_load(path)
-  local raw, read_err = tour.read(path)
+--- The stop a load shows: the requested one, else the reviewer's current stop
+--- when the same tour (by title) is being reloaded, else the first.
+--- Returns nil and a message when the requested stop is not in the tour.
+local function pick_stop(t, requested)
+  if requested ~= nil then
+    local valid = type(requested) == "number" and requested % 1 == 0 and requested >= 1 and requested <= #t.stops
+    if not valid then
+      return nil, ("stop %s is outside the tour (%d stops)"):format(tostring(requested), #t.stops)
+    end
+    return requested
+  end
+  local reloading = state.tour ~= nil and t.title ~= "" and state.tour.title == t.title
+  if reloading and state.index > 0 then return math.min(state.index, #t.stops) end
+  return 1
+end
+
+--- `args` is the tour file's path, or { path, stop } to choose the stop shown.
+local function do_load(args)
+  if type(args) ~= "table" then args = { path = args } end
+  local raw, read_err = tour.read(args.path)
   if not raw then return { ok = false, error = read_err, dropped = {} } end
   local t, err, dropped = tour.validate(raw)
   if not t then return { ok = false, error = err, dropped = dropped } end
+  -- Decided before anything is torn down, so a bad stop leaves the loaded tour as it was.
+  local index, stop_err = pick_stop(t, args.stop)
+  if not index then return { ok = false, error = stop_err, dropped = dropped } end
   render.stop()
   state.tour = t
   state.real_roots = { base = vim.uv.fs_realpath(t.roots.base), head = vim.uv.fs_realpath(t.roots.head) }
   render.start()
   nav.attach(config.keys)
-  render.show(1)
-  return { ok = true, title = t.title, stops = #t.stops, findings = count_findings(t), dropped = dropped }
+  local not_reloaded = render.refresh_buffers()
+  render.show(index)
+  return {
+    ok = true,
+    title = t.title,
+    stops = #t.stops,
+    findings = count_findings(t),
+    stop = index,
+    dropped = dropped,
+    notReloaded = not_reloaded,
+  }
 end
 
 local function do_clear()
@@ -90,7 +120,7 @@ local function do_clear()
   return { ok = true, cleared = had_tour }
 end
 
-function M.load(path) return respond(do_load, path) end
+function M.load(args) return respond(do_load, args) end
 function M.where() return respond(nav.where) end
 function M.jump(args) return respond(nav.jump, args) end
 function M.clear() return respond(do_clear) end

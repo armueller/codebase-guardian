@@ -64,7 +64,7 @@ Bash. Every subcommand prints a single JSON object to stdout — `{"ok": true, .
 | Subcommand | Behavior |
 |---|---|
 | `attach <headRoot>` | Discover the Neovim instance whose `getcwd()` is inside `headRoot`. Writes state to `$TMPDIR/pr-tour/<hash-of-headRoot>.json` (`{socket, headRoot, pid}`). Zero matches → error naming the path to open Neovim in. Multiple → error listing them (pid + cwd). |
-| `load <tour.json>` | Calls the plugin's loader with the file path (never inline JSON — avoids shell quoting). Returns the plugin's validation report: stop count, finding count, and any dropped notes/stops with reasons. |
+| `load <tour.json> [--stop N]` | Calls the plugin's loader with the file path (never inline JSON — avoids shell quoting). Returns the plugin's validation report: stop count, finding count, any dropped notes/stops with reasons, the stop shown (`stop`) and `notReloaded`. Reloading a tour with the same title keeps the current stop (capped at the new stop count); `--stop N` shows stop N instead and fails, changing nothing, when N is outside the tour. Every load re-reads open worktree files that changed on disk; a buffer with unsaved edits is kept and listed in `notReloaded` until it is saved or re-read. (Amended 2026-12-14.) |
 | `where` | Returns current stop index + title, active side (`base`/`head`), file, cursor line, and last visual selection `{file, side, startLine, endLine, text, ageSeconds}` or null. |
 | `goto <file> <line> [--before]` | Jump the tour tab to a location on the head side (or base side with `--before`). Does not change the current stop. |
 | `clear` | Remove all notes, close the tour tab, unset tour keymaps. |

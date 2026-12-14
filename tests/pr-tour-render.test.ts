@@ -20,9 +20,9 @@ describe('pr-tour rendering', { skip: !HAS_NVIM && 'nvim not on PATH' }, () => {
 
   const load = (tour: unknown) => nv.api('load', `[==[${writeTour(fx.root, tour)}]==]`);
 
-  it('reports stop and finding counts with an empty dropped list', () => {
+  it('reports stop and finding counts, the stop shown, and empty dropped and notReloaded lists', () => {
     const r = load(sampleTour(fx));
-    assert.deepEqual(r, { ok: true, title: 'Fixture tour', stops: 5, findings: 1, dropped: [] });
+    assert.deepEqual(r, { ok: true, title: 'Fixture tour', stops: 5, findings: 1, stop: 1, dropped: [], notReloaded: [] });
   });
 
   it('opens the first stop as a diff split in its own tab', () => {

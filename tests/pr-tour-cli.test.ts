@@ -104,6 +104,24 @@ describe('pr-tour CLI', { skip: !HAS_NVIM && 'nvim not on PATH' }, () => {
     assert.deepEqual(cli(['clear'], env).json, { ok: true, cleared: true });
   });
 
+  it('load --stop shows that stop and validates the number', () => {
+    const { env, spawnIn } = setup();
+    spawnIn(fx.headRoot);
+    cli(['attach', fx.headRoot], env);
+    const tourPath = writeTour(fx.root, sampleTour(fx));
+    const loaded = cli(['load', tourPath, '--stop', '2'], env);
+    assert.equal(loaded.status, 0, loaded.stdout);
+    assert.equal(loaded.json.stop, 2);
+    assert.equal(cli(['where'], env).json.stop, 2);
+    assert.match(cli(['load', tourPath, '--stop', 'x'], env).json.error, /stop must be a positive integer/);
+    assert.match(cli(['load', tourPath, '--stop', '0'], env).json.error, /stop must be a positive integer/);
+    assert.match(cli(['load', tourPath, '--stop'], env).json.error, /^usage:/);
+    assert.match(cli(['load', tourPath, '--step', '2'], env).json.error, /^usage:/);
+    const outside = cli(['load', tourPath, '--stop', '9'], env);
+    assert.equal(outside.status, 1);
+    assert.match(outside.json.error, /outside the tour/);
+  });
+
   it('goto validates its arguments', () => {
     const { env, spawnIn } = setup();
     spawnIn(fx.headRoot);

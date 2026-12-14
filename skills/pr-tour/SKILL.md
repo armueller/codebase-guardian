@@ -170,6 +170,8 @@ On the first tour only, add the keys: `]s` / `[s` move between stops, `]n` / `[n
 - Answer in plain terms, against the hop they are on: where it sits on the path, then the answer. A few sentences; offer more depth if there is more.
 - When pointing beats describing, run `$PRT goto <file> <line>` (add `--before` for the old code) and tell them `]s` or `[s` returns them to the stop they were on.
 - If a question exposes a gap in the tour (a missing hop, an undefined term, a `more` that did not explain), answer it, then fix the tour and reload so the tour itself carries the answer.
+- A reload keeps the reviewer on the stop number they were on (same tour title), and re-reads files that changed on disk. If the fix added or removed a stop ahead of theirs, their number now names another stop: reload with `$PRT load <tour.json> --stop N`, where N is their stop's new number.
+- If the load result's `notReloaded` is non-empty, those files changed on disk but have unsaved edits in Neovim, so their notes may sit on the wrong lines. Name the files and ask the reviewer to save or discard their edits, then reload.
 - Concede quickly when they push back correctly (core rules).
 
 ### 3e. When they say they are done with the slice
@@ -201,4 +203,5 @@ Cross-slice synthesis, the plain-language recap, and draft / approve / post all 
 | `not attached` / Neovim gone and re-discovery failed | Ask the reviewer to reopen Neovim in `headRoot`, `$PRT attach`, then reload the current tour file — all tour state is in the file. |
 | `did not respond within Ns` | Neovim is probably waiting at a prompt. Ask them to press Esc in Neovim, then retry. |
 | `dropped` items on load | Fix the tour and reload. |
+| `stop N is outside the tour` | `--stop` named a stop the tour does not have; nothing was changed. Reload with a number from 1 to the stop count. |
 | `no tour loaded` (e.g. Neovim restarted and the CLI re-discovered it silently) | Reload the current tour file with `$PRT load <tour.json>`. |

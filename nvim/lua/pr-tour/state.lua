@@ -8,6 +8,7 @@ function M.reset()
   M.wins = {} -- side ("base"/"head") -> window showing it in the current layout
   M.decorated = {} -- buffer -> true for buffers holding pr-tour extmarks
   M.notes = {} -- buffer -> line -> { {label, hl, trimmed} } for the current stop's notes
+  M.stale = {} -- buffer -> true when its file changed on disk but unsaved edits kept it from being re-read
   M.real_roots = {} -- side -> realpath of that worktree
   M.shown_at = nil -- "win:line" where the last show() put the cursor
   M.away = false -- true after a jump moved the reviewer off the current stop
