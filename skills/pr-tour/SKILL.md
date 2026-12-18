@@ -194,6 +194,7 @@ On the first tour only, add the keys: `]s` / `[s` move between stops, `]n` / `[n
 
 - On any question, run `$PRT where` **first**, and answer against their stop, side, file, line, and selection. If `selection` is non-null and its `ageSeconds` is small, "this" means the selection.
 - Answer in plain terms, against the hop they are on: where it sits on the path, then the answer. A few sentences; offer more depth if there is more.
+- Each pane is labelled at its top: `BEFORE · <file> @ <commit>` or `AFTER · <file>` (no label in a head-only tour). When you refer to a side, use those words, not "left" and "right".
 - When pointing beats describing, run `$PRT goto <file> <line>` (add `--before` for the old code) and tell them `]s` or `[s` returns them to the stop they were on.
 - If a question exposes a gap in the tour (a missing hop, an undefined term, a `more` that did not explain), answer it, then fix the tour and reload so the tour itself carries the answer.
 - A reload keeps the reviewer on the stop number they were on (same tour title), and re-reads files that changed on disk. If the fix added or removed a stop ahead of theirs, their number now names another stop: reload with `$PRT load <tour.json> --stop N`, where N is their stop's new number.

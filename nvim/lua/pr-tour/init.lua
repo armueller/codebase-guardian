@@ -14,6 +14,8 @@ local function define_highlights()
   vim.api.nvim_set_hl(0, "PrTourNote", { link = "Comment", default = true })
   vim.api.nvim_set_hl(0, "PrTourFinding", { link = "DiagnosticWarn", default = true })
   vim.api.nvim_set_hl(0, "PrTourFocus", { link = "CursorLine", default = true })
+  vim.api.nvim_set_hl(0, "PrTourBefore", { link = "DiffDelete", default = true })
+  vim.api.nvim_set_hl(0, "PrTourAfter", { link = "DiffAdd", default = true })
 end
 
 function M.setup(opts)
@@ -60,6 +62,17 @@ local function pick_stop(t, requested)
   return 1
 end
 
+--- The short commit a worktree is checked out at, or nil when git cannot say
+--- (not a checkout, git missing, or no answer within two seconds).
+local function short_sha(root)
+  local ok, result = pcall(function()
+    return vim.system({ "git", "-C", root, "rev-parse", "--short", "HEAD" }, { text = true }):wait(2000)
+  end)
+  if not ok or result.code ~= 0 then return nil end
+  local sha = vim.trim(result.stdout or "")
+  return sha:match("^%x+$") and sha or nil
+end
+
 --- `args` is the tour file's path, or { path, stop } to choose the stop shown.
 local function do_load(args)
   if type(args) ~= "table" then args = { path = args } end
@@ -76,6 +89,7 @@ local function do_load(args)
     base = t.roots.base and vim.uv.fs_realpath(t.roots.base) or nil,
     head = vim.uv.fs_realpath(t.roots.head),
   }
+  state.base_sha = state.real_roots.base and short_sha(state.real_roots.base) or nil
   render.start()
   nav.attach(config.keys)
   local not_reloaded = render.refresh_buffers()
@@ -99,6 +113,7 @@ local function do_clear()
   if state.tab and vim.api.nvim_tabpage_is_valid(state.tab) then
     vim.api.nvim_set_current_tabpage(state.tab)
     vim.cmd("diffoff!")
+    render.label_windows(false)
     if #vim.api.nvim_list_tabpages() > 1 then vim.cmd("tabclose") end
   end
   -- The base worktree is about to be removed: drop its buffers and language servers.
