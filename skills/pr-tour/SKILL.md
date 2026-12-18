@@ -100,10 +100,11 @@ Write the tour to the scratchpad as `tour-<slice-number>.json`:
       "view": "split",
       "line": 41,
       "endLine": 44,
+      "match": "function route(",
       "notes": [
-        { "side": "base", "line": 41, "kind": "explain", "text": "ext only — wrong for renamed files" },
-        { "side": "head", "line": 41, "kind": "explain", "text": "reads the magic bytes instead" },
-        { "side": "head", "line": 88, "kind": "finding", "severity": "med", "text": "lock never released on throw" }
+        { "side": "base", "line": 41, "match": "extname(", "kind": "explain", "text": "ext only — wrong for renamed files" },
+        { "side": "head", "line": 42, "match": "sniff(", "kind": "explain", "text": "reads the magic bytes instead" },
+        { "side": "head", "line": 88, "match": "lock.acquire", "kind": "finding", "severity": "med", "text": "lock never released on throw" }
       ],
       "more": "**From:** upload() calls route() once per file.\n\n**Does:** ...\n\n**Why:** ...\n\n**Changed:** ..."
     }
@@ -117,6 +118,12 @@ Write the tour to the scratchpad as `tour-<slice-number>.json`:
 - `line` / `endLine` are the focus range (`line` is required; it must exist in the file) on the head side (base side for `view: "base"`).
 - A `split` stop needs both files to exist; a stop whose file is missing is dropped.
 - An `endLine` before `line` or past the end of the file is corrected, and reported as a warning.
+- **`match` goes on every stop and every note.** It is a short piece of the text of the line the anchor belongs on, copied exactly: plain text, case-sensitive, not a pattern. Pick something distinctive within a few lines (a function name with its `(`, a variable being assigned), not `}` or `return`. The loader checks it on the stop's focus side, or the note's `side`:
+  - the line contains it: nothing happens;
+  - a line within 10 above or below contains it: the anchor moves there (the earlier line on a tie; a stop's `endLine` moves by the same amount) and a warning says so;
+  - no line within 10 contains it: the note, or the whole stop, is dropped.
+
+  A line number that is off by a few lines is the most common mistake in a tour, and without `match` it loads silently and pins the note to the wrong code. `match` does not rescue a `line` outside the file.
 - Notes: `side` must be a side the view shows. `kind` is `explain` or `finding`; findings need `severity` `low` / `med` / `high`.
 
 **Every stop explains itself: `more` is required.** It is what the reviewer reads with `gL` on arriving at a stop. Plain markdown, four labelled parts, a sentence or a short paragraph each:
@@ -143,7 +150,7 @@ On the pivot, **Does** is a sectioned explanation: the function split into its p
 Run `$PRT load <tour.json>`. The result has two lists, and they mean different things:
 
 - **`dropped`**: a stop or a note was removed. Fix the tour and reload. Never present a tour with dropped items.
-- **`warnings`**: a value was corrected and the stop was kept, for example `stop 6: endLine 203 is past the end; using 202`. The tour is usable as loaded. Read each warning; fix the tour and reload only when the corrected value is not what you meant (a focus range cut short of the code it should cover, say).
+- **`warnings`**: a value was corrected and the stop was kept, for example `stop 6: endLine 203 is past the end; using 202`. The tour is usable as loaded. Read each warning; fix the tour and reload only when the corrected value is not what you meant (a focus range cut short of the code it should cover, say). For `line 41 does not contain "sniff("; moved to 44`, check that the new line is the one you meant (the same text may sit on a nearer line), and write the new number into the tour file so the next load is clean.
 
 Then post the slice intro and stop. It is what the reviewer reads before walking, so it sets up the path:
 

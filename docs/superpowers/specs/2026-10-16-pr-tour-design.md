@@ -113,6 +113,16 @@ Field rules:
 - `notes[].kind` — `explain` or `finding`. `severity` (`low`/`med`/`high`) required for `finding`, ignored otherwise.
 - `more` — optional.
 
+#### Amendment (2026-12-17): `match` anchors
+
+A stop and a note may carry `match`: plain text (case-sensitive, not a pattern) that the anchored line must contain. It is checked against the file on disk, on the stop's focus side or the note's `side`.
+
+- The line contains it: the anchor stays.
+- Else the nearest line within 10 above or below that contains it: the anchor moves there and the move is reported under `warnings`. On a tie the earlier line wins. A moved stop's `endLine` moves by the same amount and is then clamped as usual.
+- Else the note, or the whole stop, is dropped with `no line within 10 of N contains "…"`.
+
+A `match` that is not a non-empty string is ignored with a warning. A `line` outside the file is still a drop. The field is optional in the file; the skill tells Claude to set it on every stop and note, because a line number a few lines off passes validation without it.
+
 #### Amendment (2026-12-14): `baseRoot` is optional
 
 A tour without `baseRoot` (absent or `null`) is head-only: it has no before-side. A `split` or `base` stop in such a tour is dropped with a reason, and `goto --before` returns an error. This exists because a head-only tour otherwise has to invent a base root, and a base root equal to the head root makes every file read-only (the base side is checked first when a path is classified). `headRoot` stays required.

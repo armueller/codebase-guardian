@@ -114,6 +114,108 @@ describe('pr-tour tour validation', { skip: !HAS_NVIM && 'nvim not on PATH' }, (
     assert.deepEqual(validate(sampleTour(fx)).warnings, []);
   });
 
+  describe('match anchors', () => {
+    /** One head-view stop over src/long.ts (lines `const l1 = 1;` .. `const l70 = 70;`). */
+    const longStop = (stop: object, notes: object[] = []) => ({
+      ...sampleTour(fx),
+      stops: [{ title: 'long', file: 'src/long.ts', view: 'head', line: 20, notes, ...stop }],
+    });
+    const note = (line: number, match: unknown, side = 'head') => ({ side, line, kind: 'explain', text: 'n', match });
+
+    it('reports nothing when the line contains the match', () => {
+      const r = validate(longStop({ match: 'l20 = 20' }, [note(30, 'const l30 ')]));
+      assert.deepEqual([r.warnings, r.dropped], [[], []]);
+      assert.deepEqual([r.stops![0].line, r.stops![0].notes[0].line], [20, 30]);
+    });
+
+    it('moves a note to the nearest matching line, below or above, with a warning', () => {
+      const r = validate(longStop({}, [note(30, 'l33 = 33'), note(30, 'l27 = 27')]));
+      assert.deepEqual(r.stops![0].notes.map((n: any) => n.line), [33, 27]);
+      assert.deepEqual(r.warnings, [
+        'stop 1 note 1: line 30 does not contain "l33 = 33"; moved to 33',
+        'stop 1 note 2: line 30 does not contain "l27 = 27"; moved to 27',
+      ]);
+      assert.deepEqual(r.dropped, []);
+    });
+
+    it('moves a stop and its endLine together', () => {
+      const r = validate(longStop({ line: 20, endLine: 24, match: 'l23 = 23' }));
+      assert.deepEqual([r.stops![0].line, r.stops![0].endLine], [23, 27]);
+      assert.deepEqual(r.warnings, ['stop 1: line 20 does not contain "l23 = 23"; moved to 23']);
+    });
+
+    it('clamps a moved endLine that runs past the end of the file', () => {
+      const r = validate(longStop({ line: 60, endLine: 68, match: 'l65 = 65' }));
+      assert.deepEqual([r.stops![0].line, r.stops![0].endLine], [65, 70]);
+      assert.deepEqual(r.warnings, [
+        'stop 1: line 60 does not contain "l65 = 65"; moved to 65',
+        'stop 1: endLine 73 is past the end; using 70',
+      ]);
+    });
+
+    it('picks the earlier line when two matches are equally near', () => {
+      // "2;" ends lines 2, 12, 22, ...: from 17, lines 12 and 22 are both 5 away.
+      const r = validate(longStop({}, [note(17, '2;')]));
+      assert.equal(r.stops![0].notes[0].line, 12);
+    });
+
+    it('reaches exactly 10 lines and no further', () => {
+      const r = validate(longStop({}, [note(30, 'l40 = 40'), note(30, 'l41 = 41'), note(30, 'not in the file')]));
+      assert.deepEqual(r.stops![0].notes.map((n: any) => n.line), [40]);
+      assert.deepEqual(r.dropped, [
+        'stop 1 note 2 dropped: no line within 10 of 30 contains "l41 = 41"',
+        'stop 1 note 3 dropped: no line within 10 of 30 contains "not in the file"',
+      ]);
+    });
+
+    it('drops a stop whose match is nowhere near, and keeps the other stops', () => {
+      const t = sampleTour(fx);
+      t.stops[2].match = 'nowhere';
+      const r = validate(t);
+      assert.equal(r.stops!.length, 4);
+      assert.deepEqual(r.dropped, ['stop 3 dropped: no line within 10 of 3 contains "nowhere"']);
+    });
+
+    it('checks a note against its own side, and a base-view stop against the base file', () => {
+      // Head line 6 of modified.ts is `const inserted = true;`; base line 6 is `const m6 = 6;`.
+      const t = sampleTour(fx);
+      t.stops = [
+        { title: 'split', file: 'src/modified.ts', view: 'split', line: 6, match: 'inserted',
+          notes: [note(6, 'm6 = 6', 'base'), note(6, 'inserted', 'head'), note(4, 'm6 = 6', 'base')] },
+        { title: 'base', file: 'src/modified.ts', view: 'base', line: 4, match: 'm6 = 6', notes: [] },
+      ];
+      const r = validate(t);
+      assert.deepEqual(r.stops![0].notes.map((n: any) => [n.side, n.line]), [['base', 6], ['head', 6], ['base', 6]]);
+      assert.equal(r.stops![1].line, 6);
+      assert.deepEqual(r.warnings, [
+        'stop 1 note 3: line 4 does not contain "m6 = 6"; moved to 6',
+        'stop 2: line 4 does not contain "m6 = 6"; moved to 6',
+      ]);
+    });
+
+    it('treats the match as plain text, not a pattern', () => {
+      const r = validate(longStop({}, [note(30, 'l.. = 3.'), note(30, '%d+')]));
+      assert.equal(r.stops![0].notes.length, 0);
+      assert.equal(r.dropped.length, 2);
+    });
+
+    it('ignores a match that is not a non-empty string, with a warning', () => {
+      const r = validate(longStop({ match: 7 }, [note(30, ''), note(31, { a: 1 }), note(32, null)]));
+      assert.deepEqual(r.stops![0].notes.map((n: any) => n.line), [30, 31, 32]);
+      assert.deepEqual(r.warnings, [
+        'stop 1: match must be a non-empty string; ignored',
+        'stop 1 note 1: match must be a non-empty string; ignored',
+        'stop 1 note 2: match must be a non-empty string; ignored',
+      ]);
+      assert.deepEqual(r.dropped, []);
+    });
+
+    it('does not rescue a line that is outside the file', () => {
+      const r = validate(longStop({}, [note(75, 'l70 = 70')]));
+      assert.deepEqual(r.dropped, ['stop 1 note 1 dropped: line 75 is outside the head file (70 lines)']);
+    });
+  });
+
   it('fails on an unsupported version', () => {
     const r = validate({ ...sampleTour(fx), version: 2 });
     assert.equal(r.ok, false);
