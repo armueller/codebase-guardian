@@ -528,7 +528,19 @@ The path exists after your first Claude Code session with the plugin installed (
 vim.opt.rtp:append(vim.fn.expand("~/.claude/plugins/data/codebase-guardian-codebase-guardian/app/nvim"))
 ```
 
-`setup()` is optional: the plugin runs it with the defaults on first use. Call `require("pr-tour").setup({ keys = { ... } })` only to change keys. Highlights are overridable: `PrTourNote`, `PrTourFinding`, `PrTourFocus`, and `PrTourBefore` / `PrTourAfter` for the pane labels.
+`setup()` is optional: the plugin runs it with the defaults on first use. Call `require("pr-tour").setup({ keys = { ... } })` only to change keys. 
+
+Every color is a highlight group you can override; each is defined with `default = true`, so a setting in your colorscheme or config wins.
+
+| Group | Colors | Default link |
+|---|---|---|
+| `PrTourNote` | an explanation note (`◀ ...`) | `DiagnosticVirtualTextInfo` |
+| `PrTourNoteSign` | the `▎` mark in the sign column on a line with an explanation | `DiagnosticSignInfo` |
+| `PrTourFinding` | a finding note and its `◆` sign | `DiagnosticWarn` |
+| `PrTourFocus` | the lines a stop is about | `CursorLine` |
+| `PrTourBefore` / `PrTourAfter` | the `BEFORE` / `AFTER` pane labels | `DiffDelete` / `DiffAdd` |
+
+For example: `vim.api.nvim_set_hl(0, "PrTourNote", { link = "Title" })`. Notes are deliberately not linked to `Comment`, so they do not look like the code comments beside them.
 
 You don't need a separate check: if Neovim is missing the plugin, Claude's first `attach` reports it and points back here.
 

@@ -259,7 +259,9 @@ local MIN_TRIMMED = 12
 --- stop it is trimmed with "…" (virtual lines would shift one diff pane against
 --- the other); elsewhere it wraps onto virtual lines below. Every note is
 --- recorded in state.notes so gL and the cursor echo can show it in full.
-local function place_note(buf, win, note, trim)
+--- `opts` is the mark's existing extmark (its id, and its sign if it has one),
+--- which this call completes with the note's text.
+local function place_note(buf, win, note, trim, opts)
   local label, hl = M.note_label(note)
   local row = note.line - 1
   local info = vim.fn.getwininfo(win)[1]
@@ -270,7 +272,6 @@ local function place_note(buf, win, note, trim)
   state.notes[buf] = state.notes[buf] or {}
   state.notes[buf][note.line] = state.notes[buf][note.line] or {}
   table.insert(state.notes[buf][note.line], { label = label, hl = hl, trimmed = trim and not fits })
-  local opts = {}
   if fits or trim then
     opts.virt_text = { { fits and label or M.fit(label, math.max(room, MIN_TRIMMED)), hl } }
     opts.virt_text_pos = "eol"
@@ -280,11 +281,14 @@ local function place_note(buf, win, note, trim)
       opts.virt_lines[#opts.virt_lines + 1] = { { "    " .. l, hl } }
     end
   end
-  if note.kind == "finding" then
-    opts.sign_text = "◆"
-    opts.sign_hl_group = "PrTourFinding"
-  end
   vim.api.nvim_buf_set_extmark(buf, M.ns, row, 0, opts)
+end
+
+--- The sign-column mark for a noted line: a diamond for a finding, a bar for an
+--- explanation.
+local function sign_opts(note)
+  if note.kind == "finding" then return { sign_text = "◆", sign_hl_group = "PrTourFinding" } end
+  return { sign_text = "▎", sign_hl_group = "PrTourNoteSign" }
 end
 
 --- Open any closed fold holding `row` in `win`. Diff mode folds unchanged
@@ -300,6 +304,7 @@ end
 --- Draw the focus range and notes for `stop` into the current layout.
 local function decorate(stop)
   M.clear_marks()
+  local pending = {} -- notes whose sign is placed and whose text is not yet
   for side, win in pairs(state.wins) do
     local buf = vim.api.nvim_win_get_buf(win)
     state.decorated[buf] = true
@@ -309,12 +314,27 @@ local function decorate(stop)
       end
     end
     reveal(win, stop.line)
+    -- One mark per line in the sign column: a finding's wins over an explanation's.
+    local marked = {}
+    for _, note in ipairs(stop.notes) do
+      if note.side == side and note.kind == "finding" then marked[note.line] = true end
+    end
     for _, note in ipairs(stop.notes) do
       if note.side == side then
-        place_note(buf, win, note, stop.view == "split")
+        local opts = (note.kind == "finding" or not marked[note.line]) and sign_opts(note) or {}
+        marked[note.line] = true
+        opts.id = vim.api.nvim_buf_set_extmark(buf, M.ns, note.line - 1, 0, opts)
+        pending[#pending + 1] = { buf = buf, win = win, note = note, opts = opts }
         reveal(win, note.line)
       end
     end
+  end
+  -- A note is fitted to the space left on its line. The first sign in a window
+  -- opens the sign column and narrows that space, but only once the screen is
+  -- redrawn, so the signs go in first and the text is fitted after.
+  if #pending > 0 then vim.cmd("redraw") end
+  for _, p in ipairs(pending) do
+    place_note(p.buf, p.win, p.note, stop.view == "split", p.opts)
   end
 end
 

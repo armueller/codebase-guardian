@@ -11,7 +11,9 @@ local config = { keys = { next = "]s", prev = "[s", more = "gL", next_note = "]n
 local configured = false
 
 local function define_highlights()
-  vim.api.nvim_set_hl(0, "PrTourNote", { link = "Comment", default = true })
+  -- Not Comment: a note must not look like the code comments beside it.
+  vim.api.nvim_set_hl(0, "PrTourNote", { link = "DiagnosticVirtualTextInfo", default = true })
+  vim.api.nvim_set_hl(0, "PrTourNoteSign", { link = "DiagnosticSignInfo", default = true })
   vim.api.nvim_set_hl(0, "PrTourFinding", { link = "DiagnosticWarn", default = true })
   vim.api.nvim_set_hl(0, "PrTourFocus", { link = "CursorLine", default = true })
   vim.api.nvim_set_hl(0, "PrTourBefore", { link = "DiffDelete", default = true })

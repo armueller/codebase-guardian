@@ -483,6 +483,6 @@ export const marks = (nv: Nvim, file: string) =>
       local d = m[4]
       local text = ''
       for _, chunk in ipairs(d.virt_text or {}) do text = text .. chunk[1] end
-      out[#out + 1] = { row = m[2], text = text, sign = vim.trim(d.sign_text or ''), line_hl = d.line_hl_group or '', virt_lines = d.virt_lines and #d.virt_lines or 0 }
+      out[#out + 1] = { row = m[2], text = text, sign = vim.trim(d.sign_text or ''), sign_hl = d.sign_hl_group or '', line_hl = d.line_hl_group or '', virt_lines = d.virt_lines and #d.virt_lines or 0 }
     end
     return out`);

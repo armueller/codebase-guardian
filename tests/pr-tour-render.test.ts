@@ -73,6 +73,31 @@ describe('pr-tour rendering', { skip: !HAS_NVIM && 'nvim not on PATH' }, () => {
     assert.ok(b.some((m) => m.row === 5 && m.text === '◀ old value here'));
   });
 
+  it('marks every noted line in the sign column: a bar for an explanation, a diamond for a finding', () => {
+    const t = sampleTour(fx);
+    t.stops[0].notes.push({ side: 'head', line: 10, kind: 'explain', text: 'same line as the finding' });
+    load(t);
+    const signs = (file: string, row: number) => marks(nv, file).filter((m) => m.row === row && m.sign !== '').map((m) => [m.sign, m.sign_hl]);
+    assert.deepEqual(signs(head('src/modified.ts'), 5), [['▎', 'PrTourNoteSign']]);
+    assert.deepEqual(signs(base('src/modified.ts'), 5), [['▎', 'PrTourNoteSign']]);
+    // A line with both kinds shows only the finding's mark; both notes are still pinned.
+    assert.deepEqual(signs(head('src/modified.ts'), 9), [['◆', 'PrTourFinding']]);
+    assert.equal(marks(nv, head('src/modified.ts')).filter((m) => m.row === 9 && m.text !== '').length, 2);
+  });
+
+  it('colors notes apart from code comments by default, and keeps a color the reviewer set', () => {
+    const link = (name: string) => nv.lua<string>(`return vim.api.nvim_get_hl(0, { name = '${name}' }).link or ''`);
+    load(sampleTour(fx));
+    assert.equal(link('PrTourNote'), 'DiagnosticVirtualTextInfo');
+    assert.equal(link('PrTourNoteSign'), 'DiagnosticSignInfo');
+    assert.equal(link('PrTourFinding'), 'DiagnosticWarn');
+    nv.stop();
+    nv = startNvim(fx.headRoot);
+    nv.lua(`vim.api.nvim_set_hl(0, 'PrTourNote', { link = 'Title' }) return true`);
+    load(sampleTour(fx));
+    assert.equal(link('PrTourNote'), 'Title');
+  });
+
   it('wraps a note too long for the window onto virtual lines', () => {
     const t = sampleTour(fx);
     t.stops = [{ title: 'long', file: 'src/unchanged.ts', view: 'head', line: 2,
