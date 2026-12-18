@@ -542,7 +542,7 @@ You don't need a separate check: if Neovim is missing the plugin, Claude's first
 6. Ask anything in the Claude pane. Claude reads your stop, file, line and visual selection first, so "what does this do?" about selected lines just works, even after you leave visual mode. It may jump you to another spot; the next `]s` / `[s` brings you back to your stop.
 7. When you're done with a slice, Claude lists its findings (severity, confidence, introduced by this PR or inherited). Reply by number ("1 yes, 2 no"). Accepted findings become inline review comments.
 8. After the last slice, Claude writes a short recap and drafts your review. Nothing is posted without your approval.
-9. Teardown: Claude clears the tour (closes the tab, removes the notes, keeps the language server your own buffers use). It offers to remove each worktree it created, and removes them only if you say yes.
+9. Teardown: Claude clears the tour (closes the tab, removes the notes, keeps the language server your own buffers use). It offers to remove each worktree it created, and removes them only if you say yes. Worktrees are made and removed with `pr-tour worktree add` / `remove`, which link your `node_modules` into them and unlink it again without ever touching your own copy.
 
 **Keys:** `]s` / `[s` move between stops. `]n` / `[n` step through the current stop's notes in reading order, across both panes, and show each one in full as `note 2/3: …`; the arrival message shows how many notes the stop has. `gL` shows the stop's explanation, plus the cursor line's notes in full.
 

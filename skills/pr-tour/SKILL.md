@@ -38,13 +38,13 @@ Same as `/pr-walkthrough`: this runs in the main session, because the dialogue i
 
 Do the core's Phase 0 ref work first (PR number, head SHA, merge-base). Then:
 
-1. **Head side (`headRoot`).** If the main checkout's working tree is clean (`git status --porcelain` prints nothing) **and** the reviewer agrees to switch it, run `gh pr checkout <N>` there and use the main checkout. Otherwise `git worktree add --detach ../<repo>-pr-<N> <headSha>`.
-2. **Base side (`baseRoot`).** Always `git worktree add --detach ../<repo>-pr-<N>-base <mergeBase>`.
-   If a worktree path already exists from an earlier run, compare `git -C <path> rev-parse HEAD` to the wanted SHA: reuse it if it matches, otherwise ask before removing it.
+1. **Head side (`headRoot`).** If the main checkout's working tree is clean (`git status --porcelain` prints nothing) **and** the reviewer agrees to switch it, run `gh pr checkout <N>` there and use the main checkout. Otherwise `$PRT worktree add pr-<N> <headSha>`, which checks it out at `../<repo>-pr-<N>`.
+2. **Base side (`baseRoot`).** Always `$PRT worktree add pr-<N>-base <mergeBase> --link-deps`, which checks it out at `../<repo>-pr-<N>-base`.
+   Run `$PRT worktree` commands from inside the repository; they need no Neovim.    `worktree add` prints the worktree's `path`; use that as the root. A worktree left by an earlier run is reused when it is on the wanted commit (`"reused": true`). When it is on another commit the command fails and says which: ask the reviewer before removing it.
 3. **Dependencies, per worktree** (skip for the main checkout). Dependency files: `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `pyproject.toml`, `requirements*.txt`, `uv.lock`, `poetry.lock`.
-   - Head: if `git diff --name-only <mergeBase>...<headSha>` lists any of them, run the project's real install inside `headRoot`. Otherwise symlink from the main checkout.
-   - Base: always symlink from the main checkout.
-   - Symlinking means: every `node_modules` directory in the main checkout (`find . -name node_modules -type d -prune`) linked at the same relative path in the worktree when its parent exists there, plus `.venv` / `venv` if present.
+   - Head: if `git diff --name-only <mergeBase>...<headSha>` lists any of them, run the project's real install inside `headRoot`. Otherwise add `--link-deps` to its `worktree add`.
+   - Base: always `--link-deps`.
+   - `--link-deps` links every `node_modules` directory of the main checkout at the same relative path in the worktree when its parent exists there, plus `.venv` / `venv` if present. The result's `links` lists what was linked. Never make these links by hand: `worktree remove` only unlinks the ones `worktree add` recorded.
    - Tell the reviewer which strategy each side got, in one line.
 4. **Attach.** Ask the reviewer to open Neovim in `headRoot` in another terminal pane (`cd <headRoot> && nvim`). Then run `$PRT attach <headRoot>`. Do not present anything until it returns `"ok": true`.
    - `no Neovim is open` → wait for the reviewer, retry.
@@ -221,7 +221,7 @@ Cross-slice synthesis, the plain-language recap, and draft / approve / post all 
 ## Teardown
 
 1. `$PRT clear`.
-2. Offer to remove each worktree you created; remove only on confirmation. First delete the dependency symlinks you made in it with `unlink <worktree>/<relative path>`, one per link: git counts a symlink as an untracked file (a `node_modules/` ignore rule matches only directories), so `git worktree remove` refuses while one is there. Never `rm -rf` a link, and never pass a path ending in `/` — that follows the link and deletes the main checkout's copy. Then `git worktree remove <path>`; if it still refuses, show `git -C <path> status --porcelain` and ask — never `--force` on your own. Never remove the main checkout. If the head side was the main checkout, offer to switch it back to the branch it was on.
+2. Offer to remove each worktree you created; remove only on confirmation. Run `$PRT worktree remove <name>` with the name given to `worktree add`. It unlinks the dependency links first, then removes the worktree. Never remove one by hand with `rm`: an `rm -rf` on a dependency link, or on a path ending in `/`, follows the link and deletes the main checkout's copy. If the command fails with `it has changes`, show the reviewer the `status` list it returned and ask — never `--force` on your own. A name with no worktree returns `"removed": false`, which is fine. Never remove the main checkout. If the head side was the main checkout, offer to switch it back to the branch it was on.
 3. Notes and the review record follow the core's Review record section.
 
 ## Step-review mode
@@ -238,7 +238,7 @@ For one step of work in progress: the reviewer wants to understand and approve w
 
 `git stash create` records the tracked files' current state as a commit and changes nothing in the working tree. It prints nothing when there is nothing to record; use `HEAD` then. It does not include untracked files, so a file that was new and untracked before the step shows as added by the step; say so in the intro when it applies. If the step has begun and no snapshot was taken on a dirty tree, tell the reviewer the before-side is `HEAD` and which earlier changes it will therefore show.
 
-Check the snapshot out at `../<repo>-step-base`: `git worktree add --detach ../<repo>-step-base <sha>`. If the path exists from an earlier step, remove it first (Teardown rules) and add it again at the new SHA. Link dependencies into it as Setup step 3 says for the base side. This is `baseRoot`.
+Check the snapshot out with `$PRT worktree add step-base <sha> --link-deps`, which puts it at `../<repo>-step-base` and prints the `path`. If it fails because the worktree is on an earlier step's commit, run `$PRT worktree remove step-base` and add it again. This is `baseRoot`.
 
 If the step only adds files and changes no existing one, there is no before-side: leave `baseRoot` out and skip the worktree.
 
@@ -283,7 +283,7 @@ Before-side: HEAD (4f2a91c), the commit before this step.
 
 There is no findings list, recap, draft review or review record.
 
-**7. Teardown**: `$PRT clear`, then remove `../<repo>-step-base` by the Teardown rules (unlink dependency links first). In a run of steps, removing it without asking is fine once the reviewer has been told at the first step that each step's snapshot worktree is temporary.
+**7. Teardown**: `$PRT clear`, then `$PRT worktree remove step-base`. In a run of steps, removing it without asking is fine once the reviewer has been told at the first step that each step's snapshot worktree is temporary.
 
 ## Feature-tour mode
 

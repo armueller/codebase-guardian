@@ -275,7 +275,7 @@ const lines = (prefix: string, n: number) =>
 /**
  * @what Run a git command synchronously and return trimmed stdout
  * @how spawnSync git with the given args in cwd
- * @why Fixture setup needs a small throwing git wrapper
+ * @why Fixture setup and git-facing tests need a small throwing git wrapper
  * @param {string} cwd - Directory to run in
  * @param {...string} args - git arguments
  * @returns {string} Trimmed stdout
@@ -284,7 +284,7 @@ const lines = (prefix: string, n: number) =>
  * @domain testing, git
  * @tags git, process, test-harness
  */
-function git(cwd: string, ...args: string[]): string {
+export function git(cwd: string, ...args: string[]): string {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
@@ -413,18 +413,19 @@ export function writeTour(dir: string, tour: unknown, name = `tour-${Math.random
  * Run scripts/pr-tour; `json` is its single stdout line parsed, or null.
  *
  * @what Run the pr-tour CLI and capture its result
- * @how spawnSync CLI with merged env, then try JSON.parse on stdout
+ * @how spawnSync CLI with merged env (in opts.cwd when given), then try JSON.parse on stdout
  * @why CLI tests assert on exit status and the single JSON stdout line
  * @param {string[]} args - CLI arguments
  * @param {Record<string, string>} env - Extra environment variables
+ * @param {{cwd?: string}} opts - cwd: directory to run in, for subcommands that act on the repository they are run from
  * @returns {{status: number | null, stdout: string, stderr: string, json: any}} Result (json is `any` on purpose so tests can assert on arbitrary shapes)
  * @sideeffects Runs scripts/pr-tour synchronously
  * @systemlayer Utility
  * @domain testing
  * @tags cli, process, test-harness
  */
-export function cli(args: string[], env: Record<string, string> = {}) {
-  const r = spawnSync(CLI, args, { encoding: 'utf8', env: { ...process.env, ...env } });
+export function cli(args: string[], env: Record<string, string> = {}, opts: { cwd?: string } = {}) {
+  const r = spawnSync(CLI, args, { encoding: 'utf8', env: { ...process.env, ...env }, cwd: opts.cwd });
   let json: any = null;
   try {
     json = JSON.parse(r.stdout);
