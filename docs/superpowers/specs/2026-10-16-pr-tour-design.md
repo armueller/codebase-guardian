@@ -63,7 +63,7 @@ Bash. Every subcommand prints a single JSON object to stdout — `{"ok": true, .
 
 | Subcommand | Behavior |
 |---|---|
-| `attach <headRoot>` | Discover the Neovim instance whose `getcwd()` is inside `headRoot`. Writes state to `$TMPDIR/pr-tour/<hash-of-headRoot>.json` (`{socket, headRoot, pid}`). Zero matches → error naming the path to open Neovim in. Multiple → error listing them (pid + cwd). |
+| `attach <headRoot>` | Discover the Neovim instance whose `getcwd()` is inside `headRoot`. Writes state to `$TMPDIR/pr-tour/<hash-of-headRoot>.json` (`{socket, headRoot, pid}`). Zero matches → error naming the path to open Neovim in. Multiple → error listing them (pid + cwd). *Amended 2026-12-18:* `attach <headRoot> --pid <n>` or `--socket <path>` names the instance; its cwd is then not checked, the result carries its `cwd`, and a failed attach leaves the saved state as it was. Each listed candidate also has `started` (`ps -o lstart=`) and `buffer` (the file in its current window), and the error ends with the `--pid` command to run. Before this the agent found the socket with `pgrep`/`lsof` and prefixed every call with `PR_TOUR_NVIM_SOCKET`. |
 | `load <tour.json> [--stop N]` | Calls the plugin's loader with the file path (never inline JSON — avoids shell quoting). Returns the plugin's validation report: stop count, finding count, any dropped notes/stops with reasons, `warnings` for corrected values, the stop shown (`stop`) and `notReloaded`. Reloading a tour with the same title keeps the current stop (capped at the new stop count); `--stop N` shows stop N instead and fails, changing nothing, when N is outside the tour. Every load re-reads open worktree files that changed on disk; a buffer with unsaved edits is kept and listed in `notReloaded` until it is saved or re-read. (Amended 2026-12-14.) |
 | `where` | Returns current stop index + title, active side (`base`/`head`), file, cursor line, and last visual selection `{file, side, startLine, endLine, text, ageSeconds}` or null. |
 | `goto <file> <line> [--before]` | Jump the tour tab to a location on the head side (or base side with `--before`). Does not change the current stop. |
@@ -189,7 +189,7 @@ No plugin or CLI change was needed: `more`, `head` stops and `base` stops alread
 | Failure | Behavior |
 |---|---|
 | No Neovim in head worktree | `attach` errors with the path to open; skill waits / offers `/pr-walkthrough`. |
-| Several Neovims in head worktree | `attach` lists them; reviewer closes one or sets `PR_TOUR_NVIM_SOCKET`. |
+| Several Neovims in head worktree | `attach` lists them; the reviewer picks one and the skill runs `attach --pid`. |
 | Neovim closed/restarted mid-review | CLI re-discovers once; else errors with re-attach instruction. Tour reload restores state. |
 | Bad tour content | `load` drops and reports; Claude fixes and reloads. A value it could correct is kept and reported under `warnings`. |
 | Lua error | Caught by `pcall`, returned as `{ok:false}`; editor unaffected. |

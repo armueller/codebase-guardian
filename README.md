@@ -560,7 +560,7 @@ You don't need a separate check: if Neovim is missing the plugin, Claude's first
 | Message | What to do |
 |---|---|
 | `no Neovim is open in <path>` | Open Neovim in that exact directory; Claude retries. |
-| `N Neovim instances are open in <path>` | Close the extras, or set `PR_TOUR_NVIM_SOCKET` to the one to use. |
+| `N Neovim instances are open in <path>` | Claude shows you the list (pid, start time, the file each one shows) and asks which to use, then runs `pr-tour attach <path> --pid <pid>`. `--socket <path>` works too. |
 | `did not respond within 5s` | Neovim is probably at a prompt (swap file, hit-enter). Press `Esc` in Neovim and Claude retries. `PR_TOUR_TIMEOUT` raises the limit. |
 | `does not have the pr-tour plugin` | The install step above didn't take. Check the path exists, then restart Neovim. |
 | `no tour loaded` / `not attached` | Neovim was restarted. Claude finds the new instance and reloads the tour from its file; nothing is lost. |

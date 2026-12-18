@@ -48,7 +48,8 @@ Do the core's Phase 0 ref work first (PR number, head SHA, merge-base). Then:
    - Tell the reviewer which strategy each side got, in one line.
 4. **Attach.** Ask the reviewer to open Neovim in `headRoot` in another terminal pane (`cd <headRoot> && nvim`). Then run `$PRT attach <headRoot>`. Do not present anything until it returns `"ok": true`.
    - `no Neovim is open` → wait for the reviewer, retry.
-   - several instances → show the `candidates`; ask which to close.
+   - several instances → show the reviewer the `candidates` as a short list (pid, when it started, the file it shows) and ask which one. Then run `$PRT attach <headRoot> --pid <pid>`. The choice is saved, so later calls need nothing extra. Do not hunt with `pgrep` or `lsof`, and do not prefix calls with `PR_TOUR_NVIM_SOCKET`.
+   - the reviewer's Neovim is open somewhere else (for example in the base worktree) → `$PRT attach <headRoot> --socket <path>` or `--pid <pid>` uses it anyway; the result's `cwd` shows where it is.
    - `does not have the pr-tour plugin` → point them to the README's PR Tour setup.
    - If attach cannot work (no Neovim available, or the reviewer would rather not), say so and offer `/pr-walkthrough`. **Never fall back to prose silently.**
 
@@ -297,6 +298,8 @@ For understanding how existing code works. Nothing is being changed or reviewed,
 7. **End**: when they are done, `$PRT clear`. Nothing else to tear down.
 
 ## When the CLI reports a problem
+
+**Never use `nvim --remote-send` against the reviewer's Neovim.** It types keystrokes into their session, wherever their cursor and mode happen to be. Everything goes through `$PRT`. If something has no `$PRT` command, use `nvim --server <socket> --remote-expr`, which evaluates an expression and types nothing.
 
 | CLI error | Do |
 |---|---|

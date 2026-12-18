@@ -75,6 +75,74 @@ describe('pr-tour CLI', { skip: !HAS_NVIM && 'nvim not on PATH' }, () => {
     assert.equal(r.json.candidates.length, 2);
   });
 
+  it('each candidate says when it started and which file it shows', () => {
+    const { env, spawnIn } = setup();
+    const a = spawnIn(fx.headRoot);
+    const b = spawnIn(fx.headRoot);
+    a.lua(`vim.cmd.edit([==[${fx.headRoot}/src/unchanged.ts]==]) return true`);
+    const r = cli(['attach', fx.headRoot], env);
+    assert.equal(r.status, 1);
+    assert.match(r.json.error, /2 Neovim instances are open in .*head; choose one: pr-tour attach .* --pid <pid>/);
+    const byPid = new Map<number, any>(r.json.candidates.map((c: any) => [c.pid, c]));
+    assert.equal(byPid.get(a.pid).buffer, `${fx.headRoot}/src/unchanged.ts`);
+    assert.equal(byPid.get(b.pid).buffer, '');
+    assert.equal(byPid.get(a.pid).socket, a.sock);
+    for (const c of r.json.candidates) {
+      assert.match(c.started, /\d{1,2}:\d{2}:\d{2}/, JSON.stringify(c));
+      assert.equal(c.cwd, fx.headRoot);
+    }
+  });
+
+  it('attach --pid chooses one of several and later commands reach it', () => {
+    const { env, spawnIn } = setup();
+    spawnIn(fx.headRoot);
+    const chosen = spawnIn(fx.headRoot);
+    const r = cli(['attach', fx.headRoot, '--pid', String(chosen.pid)], env);
+    assert.equal(r.status, 0, r.stdout);
+    assert.deepEqual(r.json, { ok: true, socket: chosen.sock, headRoot: fx.headRoot, pid: chosen.pid, cwd: fx.headRoot });
+    assert.equal(cli(['load', writeTour(fx.root, sampleTour(fx))], env).json.ok, true);
+    assert.equal(chosen.api('where').stop, 1);
+  });
+
+  it('attach --socket chooses by socket, even a Neovim whose cwd is elsewhere', () => {
+    const { env, spawnIn } = setup();
+    spawnIn(fx.headRoot);
+    const elsewhere = spawnIn(fx.baseRoot);
+    const r = cli(['attach', fx.headRoot, '--socket', elsewhere.sock], env);
+    assert.equal(r.status, 0, r.stdout);
+    assert.deepEqual(r.json, { ok: true, socket: elsewhere.sock, headRoot: fx.headRoot, pid: elsewhere.pid, cwd: fx.baseRoot });
+    assert.equal(cli(['clear'], env).json.ok, true);
+  });
+
+  it('a failed --pid or --socket attach keeps the earlier attachment', () => {
+    const { env, stateDir, spawnIn, kill } = setup();
+    const first = spawnIn(fx.headRoot);
+    cli(['attach', fx.headRoot], env);
+    const saved = () => readFileSync(path.join(stateDir, 'attached'), 'utf8').split('\n')[0];
+    const noPlugin = spawnIn(fx.headRoot, { plugin: false });
+    const dead = spawnIn(fx.headRoot);
+    kill(dead);
+
+    const unknown = cli(['attach', fx.headRoot, '--pid', '999999'], env);
+    assert.equal(unknown.status, 1);
+    assert.equal(unknown.json.error, 'no Neovim with pid 999999 has a socket in the directories searched');
+    assert.match(cli(['attach', fx.headRoot, '--socket', dead.sock], env).json.error, /could not reach Neovim at/);
+    assert.match(cli(['attach', fx.headRoot, '--pid', String(noPlugin.pid)], env).json.error, /does not have the pr-tour plugin/);
+    assert.match(cli(['attach', '/nonexistent', '--pid', String(first.pid)], env).json.error, /headRoot does not exist/);
+    assert.equal(saved(), first.sock);
+  });
+
+  it('attach validates its flags', () => {
+    const { env } = setup();
+    const usage = /^usage: pr-tour attach <headRoot> \[--socket <path> \| --pid <n>\]/;
+    assert.match(cli(['attach'], env).json.error, usage);
+    assert.match(cli(['attach', fx.headRoot, '--pid'], env).json.error, usage);
+    assert.match(cli(['attach', fx.headRoot, '--frob', 'x'], env).json.error, usage);
+    assert.match(cli(['attach', fx.headRoot, '--pid', '1', '--socket', '/x'], env).json.error, usage);
+    assert.equal(cli(['attach', fx.headRoot, '--pid', '12x'], env).json.error, 'pid must be a positive integer: 12x');
+    assert.match(cli(['attach', fx.headRoot, '--socket', `/tmp/${'x'.repeat(120)}`], env).json.error, /limited to 103/);
+  });
+
   it('attach skips dead sockets', () => {
     const { env, spawnIn, kill } = setup();
     kill(spawnIn(fx.headRoot));

@@ -5,7 +5,10 @@
 # on failure. It talks to Neovim over its RPC socket (nvim --server
 # --remote-expr) and calls the pr-tour Lua plugin, which does all rendering.
 #
-#   pr-tour attach <headRoot>              find the Neovim open in headRoot
+#   pr-tour attach <headRoot> [--socket <path> | --pid <n>]
+#                                          find the Neovim open in headRoot; with
+#                                          several open there, name one by --pid or
+#                                          --socket (its cwd is then not checked)
 #   pr-tour load <tour.json> [--stop N]    render a tour; returns the validation report.
 #                                          Reloading a tour keeps the current stop;
 #                                          --stop N shows stop N instead
@@ -92,7 +95,7 @@ plugin_check() {
 # Sockets whose cwd query times out are counted, so a Neovim stuck at a prompt
 # is reported as unresponsive rather than as missing.
 discover() {
-  local real_root sock cwd pid rc matches=0 unresponsive=0 found="" listing=""
+  local real_root sock cwd pid started buffer rc matches=0 unresponsive=0 found="" listing=""
   real_root=$(resolve_dir "$1") || fail "headRoot does not exist: $1"
   while IFS= read -r sock; do
     [ -n "$sock" ] || continue
@@ -108,7 +111,10 @@ discover() {
     pid=$(rpc "$sock" 'getpid()') || continue
     matches=$((matches + 1))
     found="$sock"
-    listing="$listing${listing:+,}{\"pid\":$pid,\"socket\":\"$(json_str "$sock")\",\"cwd\":\"$(json_str "$cwd")\"}"
+    # What a person needs to tell the candidates apart.
+    started=$(ps -o lstart= -p "$pid" 2>/dev/null | tr -s ' ' | sed -e 's/^ //' -e 's/ $//')
+    buffer=$(rpc "$sock" "expand('%:p')")
+    listing="$listing${listing:+,}{\"pid\":$pid,\"socket\":\"$(json_str "$sock")\",\"cwd\":\"$(json_str "$cwd")\",\"started\":\"$(json_str "$started")\",\"buffer\":\"$(json_str "$buffer")\"}"
   done <<EOF
 $(list_sockets)
 EOF
@@ -119,7 +125,7 @@ EOF
     fail "no Neovim is open in $real_root. Open one there (cd '$real_root' && nvim) and re-run attach"
   fi
   if [ "$matches" -gt 1 ]; then
-    fail "$matches Neovim instances are open in $real_root; close the extras or set PR_TOUR_NVIM_SOCKET" "\"candidates\":[$listing]"
+    fail "$matches Neovim instances are open in $real_root; choose one: pr-tour attach '$real_root' --pid <pid>" "\"candidates\":[$listing]"
   fi
   SOCK="$found"
   ROOT="$real_root"
@@ -159,21 +165,54 @@ call_lua() {
   case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
 }
 
+# socket_for_pid <pid>: print the socket of the Neovim with that pid.
+socket_for_pid() {
+  local sock pid
+  while IFS= read -r sock; do
+    [ -n "$sock" ] || continue
+    pid=$(rpc "$sock" 'getpid()') || continue
+    if [ "$pid" = "$1" ]; then
+      printf '%s\n' "$sock"
+      return 0
+    fi
+  done <<EOF
+$(list_sockets)
+EOF
+  return 1
+}
+
+# attach_to <socket> <headRoot>: use that Neovim, whatever its cwd. The state
+# file is written last, so a failure keeps the earlier attachment.
+attach_to() {
+  check_socket_path "$1"
+  ROOT=$(resolve_dir "$2") || fail "headRoot does not exist: $2"
+  SOCK="$1"
+  plugin_check
+  save_state
+}
+
 cmd_attach() {
-  [ $# -eq 1 ] || fail "usage: pr-tour attach <headRoot>"
-  if [ -n "${PR_TOUR_NVIM_SOCKET:-}" ]; then
-    check_socket_path "$PR_TOUR_NVIM_SOCKET"
-    SOCK="$PR_TOUR_NVIM_SOCKET"
-    ROOT=$(resolve_dir "$1") || fail "headRoot does not exist: $1"
-    plugin_check
-    save_state
+  local usage="usage: pr-tour attach <headRoot> [--socket <path> | --pid <n>]"
+  local chosen="${PR_TOUR_NVIM_SOCKET:-}"
+  if [ $# -eq 3 ] && [ "$2" = "--socket" ] && [ -n "$3" ]; then
+    chosen="$3"
+  elif [ $# -eq 3 ] && [ "$2" = "--pid" ]; then
+    case "$3" in '' | *[!0-9]* | 0*) fail "pid must be a positive integer: $3" ;; esac
+    resolve_dir "$1" >/dev/null || fail "headRoot does not exist: $1"
+    chosen=$(socket_for_pid "$3") || fail "no Neovim with pid $3 has a socket in the directories searched"
+  elif [ $# -ne 1 ]; then
+    fail "$usage"
+  fi
+  if [ -n "$chosen" ]; then
+    attach_to "$chosen" "$1"
   else
     discover "$1"
   fi
-  local pid
+  local pid cwd
   pid=$(rpc "$SOCK" 'getpid()')
-  printf '{"ok":true,"socket":"%s","headRoot":"%s","pid":%s}\n' \
-    "$(json_str "$SOCK")" "$(json_str "$ROOT")" "${pid:-null}"
+  cwd=$(resolve_dir "$(rpc "$SOCK" 'getcwd()')")
+  printf '{"ok":true,"socket":"%s","headRoot":"%s","pid":%s,"cwd":"%s"}\n' \
+    "$(json_str "$SOCK")" "$(json_str "$ROOT")" "${pid:-null}" "$(json_str "$cwd")"
 }
 
 cmd_load() {
