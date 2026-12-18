@@ -19,6 +19,7 @@ const CORE_HEADINGS = [
   '## Phase 4 — Cross-slice synthesis',
   '## Phase 4.5 — Plain-language recap (the comprehension check)',
   '## Phase 5 — Draft, approve, post',
+  '## Explaining a function on request',
   '## Blind-spot taxonomy by change kind',
   '## Machine-authored PR failure modes',
   '## Review record',
@@ -37,6 +38,19 @@ describe('shared PR review core', () => {
     assert.ok(walkthrough.includes('**One slice per message. Never batch.**'));
     assert.ok(walkthrough.includes('**Number your paragraphs**'));
     assert.ok(!walkthrough.includes('## Phase 0 — Pin the ground'), 'Phase 0 must live only in the core');
+  });
+
+  it('defines both on-request explanation formats once, and both skills point to them', () => {
+    const tour = read('pr-tour/SKILL.md');
+    const section = core.split('## Explaining a function on request')[1]?.split(/\n## /)[0] ?? '';
+    for (const part of ['### Format 1: sectioned', '### Format 2: line by line', 'Only when the reviewer asks']) {
+      assert.ok(section.includes(part), `the core section is missing: ${part}`);
+    }
+    for (const [name, skill] of [['pr-walkthrough', walkthrough], ['pr-tour', tour]] as const) {
+      assert.ok(skill.includes('"Explaining a function on request"'), `${name} does not point to the core section`);
+      assert.ok(!/Format [12]:/.test(skill), `${name} repeats a format the core owns`);
+    }
+    assert.ok(tour.includes('put that in the tour'), 'pr-tour must say how an explanation becomes notes');
   });
 
   it('does not duplicate a heading across the two files', () => {

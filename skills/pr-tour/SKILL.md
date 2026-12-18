@@ -195,6 +195,10 @@ On the first tour only, add the keys: `]s` / `[s` move between stops, `]n` / `[n
 
 - On any question, run `$PRT where` **first**, and answer against their stop, side, file, line, and selection. If `selection` is non-null and its `ageSeconds` is small, "this" means the selection.
 - Answer in plain terms, against the hop they are on: where it sits on the path, then the answer. A few sentences; offer more depth if there is more.
+- **When the reviewer asks for a function to be explained** ("walk me through this function in plain terms", "line by line"), follow the core's "Explaining a function on request":
+  - The target comes from `$PRT where`: the function around `line` in `file`, or around the `selection` when its `ageSeconds` is small. Read that file from the root of the `side` they are on (`headRoot` or `baseRoot`), so every line number matches their buffer.
+  - Answer in the pane. Leave the loaded tour as it is.
+  - Only if they then say "put that in the tour" (or ask for it as notes): take the sectioned version, add one `explain` note at the first line of each section, labelled as the section is ("Pass 2: fill the lists"), then reload. If the function is in the current stop's file and on a side that stop shows, add the notes to the current stop and make the sectioned text the **Does** part of its `more`. Otherwise insert a new stop for the function right after the current one, titled "Explained: <function>", whose `more` is the sectioned text, and reload with `--stop` on the new stop.
 - Each pane is labelled at its top: `BEFORE · <file> @ <commit>` or `AFTER · <file>` (no label in a head-only tour). When you refer to a side, use those words, not "left" and "right".
 - When pointing beats describing, run `$PRT goto <file> <line>` (add `--before` for the old code) and tell them `]s` or `[s` returns them to the stop they were on.
 - If a question exposes a gap in the tour (a missing hop, an undefined term, a `more` that did not explain), answer it, then fix the tour and reload so the tour itself carries the answer.
