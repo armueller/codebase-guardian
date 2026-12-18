@@ -5,11 +5,22 @@
 # on failure. It talks to Neovim over its RPC socket (nvim --server
 # --remote-expr) and calls the pr-tour Lua plugin, which does all rendering.
 #
-#   pr-tour attach <headRoot>              find the Neovim open in headRoot
-#   pr-tour load <tour.json>               render a tour; returns the validation report
+#   pr-tour attach <headRoot> [--socket <path> | --pid <n>]
+#                                          find the Neovim open in headRoot; with
+#                                          several open there, name one by --pid or
+#                                          --socket (its cwd is then not checked)
+#   pr-tour load <tour.json> [--stop N]    render a tour; returns the validation report.
+#                                          Reloading a tour keeps the current stop;
+#                                          --stop N shows stop N instead
 #   pr-tour where                          current stop, side, file, cursor, selection
 #   pr-tour goto <file> <line> [--before]  point at a head-side (or base-side) location
 #   pr-tour clear                          remove the tour from Neovim
+#   pr-tour worktree add <name> <sha> [--link-deps]
+#                                          check <sha> out at ../<repo>-<name>, next
+#                                          to the main checkout; --link-deps links the
+#                                          main checkout's node_modules / .venv into it
+#   pr-tour worktree remove <name>         unlink those links, then remove the worktree
+#                                          (never forced; lists the changes if git refuses)
 #
 # Env: PR_TOUR_NVIM_SOCKET (skip discovery), PR_TOUR_SOCKET_DIRS (colon-separated
 # dirs to search), PR_TOUR_STATE_DIR, PR_TOUR_TIMEOUT (seconds, default 5).
@@ -90,7 +101,7 @@ plugin_check() {
 # Sockets whose cwd query times out are counted, so a Neovim stuck at a prompt
 # is reported as unresponsive rather than as missing.
 discover() {
-  local real_root sock cwd pid rc matches=0 unresponsive=0 found="" listing=""
+  local real_root sock cwd pid started buffer rc matches=0 unresponsive=0 found="" listing=""
   real_root=$(resolve_dir "$1") || fail "headRoot does not exist: $1"
   while IFS= read -r sock; do
     [ -n "$sock" ] || continue
@@ -106,7 +117,10 @@ discover() {
     pid=$(rpc "$sock" 'getpid()') || continue
     matches=$((matches + 1))
     found="$sock"
-    listing="$listing${listing:+,}{\"pid\":$pid,\"socket\":\"$(json_str "$sock")\",\"cwd\":\"$(json_str "$cwd")\"}"
+    # What a person needs to tell the candidates apart.
+    started=$(ps -o lstart= -p "$pid" 2>/dev/null | tr -s ' ' | sed -e 's/^ //' -e 's/ $//')
+    buffer=$(rpc "$sock" "expand('%:p')")
+    listing="$listing${listing:+,}{\"pid\":$pid,\"socket\":\"$(json_str "$sock")\",\"cwd\":\"$(json_str "$cwd")\",\"started\":\"$(json_str "$started")\",\"buffer\":\"$(json_str "$buffer")\"}"
   done <<EOF
 $(list_sockets)
 EOF
@@ -117,7 +131,7 @@ EOF
     fail "no Neovim is open in $real_root. Open one there (cd '$real_root' && nvim) and re-run attach"
   fi
   if [ "$matches" -gt 1 ]; then
-    fail "$matches Neovim instances are open in $real_root; close the extras or set PR_TOUR_NVIM_SOCKET" "\"candidates\":[$listing]"
+    fail "$matches Neovim instances are open in $real_root; choose one: pr-tour attach '$real_root' --pid <pid>" "\"candidates\":[$listing]"
   fi
   SOCK="$found"
   ROOT="$real_root"
@@ -157,30 +171,70 @@ call_lua() {
   case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
 }
 
+# socket_for_pid <pid>: print the socket of the Neovim with that pid.
+socket_for_pid() {
+  local sock pid
+  while IFS= read -r sock; do
+    [ -n "$sock" ] || continue
+    pid=$(rpc "$sock" 'getpid()') || continue
+    if [ "$pid" = "$1" ]; then
+      printf '%s\n' "$sock"
+      return 0
+    fi
+  done <<EOF
+$(list_sockets)
+EOF
+  return 1
+}
+
+# attach_to <socket> <headRoot>: use that Neovim, whatever its cwd. The state
+# file is written last, so a failure keeps the earlier attachment.
+attach_to() {
+  check_socket_path "$1"
+  ROOT=$(resolve_dir "$2") || fail "headRoot does not exist: $2"
+  SOCK="$1"
+  plugin_check
+  save_state
+}
+
 cmd_attach() {
-  [ $# -eq 1 ] || fail "usage: pr-tour attach <headRoot>"
-  if [ -n "${PR_TOUR_NVIM_SOCKET:-}" ]; then
-    check_socket_path "$PR_TOUR_NVIM_SOCKET"
-    SOCK="$PR_TOUR_NVIM_SOCKET"
-    ROOT=$(resolve_dir "$1") || fail "headRoot does not exist: $1"
-    plugin_check
-    save_state
+  local usage="usage: pr-tour attach <headRoot> [--socket <path> | --pid <n>]"
+  local chosen="${PR_TOUR_NVIM_SOCKET:-}"
+  if [ $# -eq 3 ] && [ "$2" = "--socket" ] && [ -n "$3" ]; then
+    chosen="$3"
+  elif [ $# -eq 3 ] && [ "$2" = "--pid" ]; then
+    case "$3" in '' | *[!0-9]* | 0*) fail "pid must be a positive integer: $3" ;; esac
+    resolve_dir "$1" >/dev/null || fail "headRoot does not exist: $1"
+    chosen=$(socket_for_pid "$3") || fail "no Neovim with pid $3 has a socket in the directories searched"
+  elif [ $# -ne 1 ]; then
+    fail "$usage"
+  fi
+  if [ -n "$chosen" ]; then
+    attach_to "$chosen" "$1"
   else
     discover "$1"
   fi
-  local pid
+  local pid cwd
   pid=$(rpc "$SOCK" 'getpid()')
-  printf '{"ok":true,"socket":"%s","headRoot":"%s","pid":%s}\n' \
-    "$(json_str "$SOCK")" "$(json_str "$ROOT")" "${pid:-null}"
+  cwd=$(resolve_dir "$(rpc "$SOCK" 'getcwd()')")
+  printf '{"ok":true,"socket":"%s","headRoot":"%s","pid":%s,"cwd":"%s"}\n' \
+    "$(json_str "$SOCK")" "$(json_str "$ROOT")" "${pid:-null}" "$(json_str "$cwd")"
 }
 
 cmd_load() {
-  [ $# -eq 1 ] || fail "usage: pr-tour load <tour.json>"
+  local usage="usage: pr-tour load <tour.json> [--stop N]"
+  local stop=""
+  if [ $# -eq 3 ] && [ "$2" = "--stop" ]; then
+    case "$3" in '' | *[!0-9]* | 0*) fail "stop must be a positive integer: $3" ;; esac
+    stop=", 'stop': $3"
+  elif [ $# -ne 1 ]; then
+    fail "$usage"
+  fi
   [ -f "$1" ] || fail "tour file not found: $1"
   local abs
   abs="$(resolve_dir "$(dirname "$1")")/$(basename "$1")"
   connect
-  call_lua load "$(vim_str "$abs")"
+  call_lua load "{'path': $(vim_str "$abs")$stop}"
 }
 
 cmd_where() {
@@ -207,6 +261,130 @@ cmd_clear() {
   call_lua clear 0
 }
 
+# --- worktree: the checkouts a tour reads from. Needs git, not Neovim. ---
+
+WT_MAIN="" # the repository's main checkout
+WT_PATH="" # the worktree a name stands for: <main checkout>-<name>, next to it
+
+# json_list: print stdin's non-empty lines as a JSON array of strings.
+json_list() {
+  local out="" line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    out="$out${out:+,}\"$(json_str "$line")\""
+  done
+  printf '[%s]' "$out"
+}
+
+# worktree_path <name>: set WT_MAIN and WT_PATH. The name is restricted so the
+# path can only ever be a sibling of the main checkout, never the checkout itself.
+worktree_path() {
+  case "$1" in
+    '' | .* | *[!A-Za-z0-9._-]*)
+      fail "worktree name may contain only letters, digits, '.', '_' and '-', and must not start with '.': $1"
+      ;;
+  esac
+  WT_MAIN=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  [ -n "$WT_MAIN" ] || fail "not inside a git repository: $(pwd)"
+  WT_PATH="$(dirname "$WT_MAIN")/$(basename "$WT_MAIN")-$1"
+}
+
+worktree_registered() {
+  git -C "$WT_MAIN" worktree list --porcelain | grep -Fxq "worktree $WT_PATH"
+}
+
+# Where add records the links it made. Inside the worktree's git data, so the
+# record itself never shows up as a change.
+links_file() { printf '%s/pr-tour-links' "$(git -C "$WT_PATH" rev-parse --absolute-git-dir)"; }
+
+# link_deps: link the main checkout's dependency folders into the worktree at the
+# same relative paths, and record each link.
+link_deps() {
+  local record rel
+  record=$(links_file)
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    [ -d "$WT_PATH/$(dirname "$rel")" ] || continue
+    if [ ! -L "$WT_PATH/$rel" ]; then
+      [ -e "$WT_PATH/$rel" ] && continue
+      ln -s "$WT_MAIN/$rel" "$WT_PATH/$rel" || continue
+    fi
+    grep -Fxq "$rel" "$record" 2>/dev/null || printf '%s\n' "$rel" >>"$record"
+  done <<EOF
+$(cd "$WT_MAIN" && {
+    find . -name .git -prune -o -name node_modules -type d -prune -print 2>/dev/null
+    for rel in .venv venv; do [ -d "$rel" ] && printf './%s\n' "$rel"; done
+  } | sed 's|^\./||' | sort)
+EOF
+}
+
+cmd_worktree_add() {
+  local link=0 want have reused=false out links="[]"
+  if [ $# -eq 3 ] && [ "$3" = "--link-deps" ]; then
+    link=1
+  elif [ $# -ne 2 ]; then
+    fail "$WT_USAGE"
+  fi
+  worktree_path "$1"
+  want=$(git -C "$WT_MAIN" rev-parse --verify --quiet "$2^{commit}") || fail "not a commit in this repository: $2"
+  if worktree_registered; then
+    have=$(git -C "$WT_PATH" rev-parse HEAD)
+    if [ "$have" != "$want" ]; then
+      fail "$WT_PATH is on ${have:0:7}, not ${want:0:7}; ask before removing it (pr-tour worktree remove $1)"
+    fi
+    reused=true
+  elif [ -e "$WT_PATH" ]; then
+    fail "$WT_PATH exists and is not a worktree of this repository"
+  else
+    out=$(git -C "$WT_MAIN" worktree add --detach "$WT_PATH" "$want" 2>&1) || fail "git worktree add failed: $out"
+  fi
+  [ "$link" -eq 1 ] && link_deps
+  [ -f "$(links_file)" ] && links=$(sort "$(links_file)" | json_list)
+  printf '{"ok":true,"path":"%s","sha":"%s","reused":%s,"links":%s}\n' "$(json_str "$WT_PATH")" "$want" "$reused" "$links"
+}
+
+cmd_worktree_remove() {
+  local record rel unlinked="" status
+  [ $# -eq 1 ] || fail "$WT_USAGE"
+  worktree_path "$1"
+  if ! worktree_registered; then
+    printf '{"ok":true,"removed":false,"path":"%s"}\n' "$(json_str "$WT_PATH")"
+    return
+  fi
+  # git counts a dependency link as an untracked file and refuses to remove the
+  # worktree while one is there. Only a symlink is ever deleted, and by its own
+  # path with no trailing slash, so the main checkout's folder is never followed.
+  record=$(links_file)
+  if [ -f "$record" ]; then
+    while IFS= read -r rel; do
+      [ -n "$rel" ] && [ -L "$WT_PATH/$rel" ] || continue
+      rm -- "$WT_PATH/$rel" && unlinked="$unlinked$rel
+"
+    done <<EOF
+$(sort "$record")
+EOF
+    rm -f -- "$record"
+  fi
+  unlinked=$(printf '%s' "$unlinked" | json_list)
+  if ! git -C "$WT_MAIN" worktree remove "$WT_PATH" >/dev/null 2>&1; then
+    status=$(git -C "$WT_PATH" status --porcelain 2>/dev/null | json_list)
+    fail "git would not remove $WT_PATH: it has changes. Show them and ask; never force" "\"status\":$status,\"unlinked\":$unlinked"
+  fi
+  printf '{"ok":true,"removed":true,"path":"%s","unlinked":%s}\n' "$(json_str "$WT_PATH")" "$unlinked"
+}
+
+WT_USAGE="usage: pr-tour worktree add <name> <sha> [--link-deps] | remove <name>"
+
+cmd_worktree() {
+  local sub="${1:-}"
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    add) cmd_worktree_add "$@" ;;
+    remove) cmd_worktree_remove "$@" ;;
+    *) fail "$WT_USAGE" ;;
+  esac
+}
+
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -215,5 +393,6 @@ case "$cmd" in
   where) cmd_where "$@" ;;
   goto) cmd_goto "$@" ;;
   clear) cmd_clear "$@" ;;
-  *) fail "usage: pr-tour attach|load|where|goto|clear (see the header of $0)" ;;
+  worktree) cmd_worktree "$@" ;;
+  *) fail "usage: pr-tour attach|load|where|goto|clear|worktree (see the header of $0)" ;;
 esac

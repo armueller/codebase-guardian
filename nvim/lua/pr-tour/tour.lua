@@ -22,13 +22,55 @@ local function shows(view, side)
   return false
 end
 
---- Count the lines of a regular file; nil when missing or not a file.
-function M.file_lines(path)
+--- The lines of a regular file, as a list; nil when missing or not a file.
+function M.read_lines(path)
   local st = vim.uv.fs_stat(path)
   if not st or st.type ~= "file" then return nil end
-  local n = 0
-  for _ in io.lines(path) do n = n + 1 end
-  return n
+  local lines = {}
+  for text in io.lines(path) do lines[#lines + 1] = text end
+  return lines
+end
+
+--- Count the lines of a regular file; nil when missing or not a file.
+function M.file_lines(path)
+  local lines = M.read_lines(path)
+  return lines and #lines or nil
+end
+
+-- How many lines above or below its given line an anchor may be moved to find its `match`.
+local MATCH_REACH = 10
+
+--- The `match` of a stop or note when it can be used, else nil. `match` is
+--- optional; one that is not a non-empty string is ignored and reported.
+local function usable_match(match, label, warn)
+  if is_nil(match) then return nil end
+  if type(match) ~= "string" or match == "" then
+    warn(label .. ": match must be a non-empty string; ignored")
+    return nil
+  end
+  return match
+end
+
+--- The line an anchor belongs on. `line` itself when there is no `match` or the
+--- line contains it (as plain text, not a pattern); else the nearest line within
+--- MATCH_REACH that contains it, the earlier one on a tie; else nil.
+local function resolve_anchor(lines, line, match)
+  if not match or (lines[line] or ""):find(match, 1, true) then return line end
+  for distance = 1, MATCH_REACH do
+    for _, candidate in ipairs({ line - distance, line + distance }) do
+      local text = lines[candidate]
+      if text and text:find(match, 1, true) then return candidate end
+    end
+  end
+  return nil
+end
+
+local function moved_message(label, line, match, to)
+  return ('%s: line %d does not contain "%s"; moved to %d'):format(label, line, match, to)
+end
+
+local function unmatched_reason(line, match)
+  return ('no line within %d of %d contains "%s"'):format(MATCH_REACH, line, match)
 end
 
 --- Absolute path of a stop's file on one side, or nil when that side has no file.
@@ -47,8 +89,8 @@ function M.side_path(roots, stop, side)
   return vim.fs.normalize(roots[side] .. "/" .. rel)
 end
 
---- Why a note can't be shown, or nil when it is fine.
-local function note_problem(note, view, counts)
+--- Why a note can't be shown, or nil when it is fine. Does not look at `match`.
+local function note_problem(note, view, lines)
   if type(note) ~= "table" then return "not an object" end
   if not shows(view, note.side) then
     return ("side '%s' is not shown by view '%s'"):format(tostring(note.side), view)
@@ -58,7 +100,7 @@ local function note_problem(note, view, counts)
     return "finding needs severity low|med|high"
   end
   if type(note.text) ~= "string" or note.text == "" then return "text is required" end
-  local n = counts[note.side]
+  local n = #lines[note.side]
   if type(note.line) ~= "number" or note.line < 1 or note.line > n then
     return ("line %s is outside the %s file (%d lines)"):format(tostring(note.line), note.side, n)
   end
@@ -66,11 +108,16 @@ local function note_problem(note, view, counts)
 end
 
 --- Validate one stop. Returns the normalized stop, or nil plus the reason it was dropped.
-local function validate_stop(roots, stop, i, drop)
+--- `drop` reports a note that was removed; `warn` reports a value that was
+--- corrected while the stop was kept.
+local function validate_stop(roots, stop, i, drop, warn)
   if type(stop) ~= "table" then return nil, "not an object" end
   if not VIEW_SIDES[stop.view] then return nil, "unknown view: " .. tostring(stop.view) end
-  local paths, counts = {}, {}
+  local paths, lines, counts = {}, {}, {}
   for _, side in ipairs(VIEW_SIDES[stop.view]) do
+    if not roots[side] then
+      return nil, ("view '%s' shows the %s side, but this tour has no %sRoot"):format(stop.view, side, side)
+    end
     local p = M.side_path(roots, stop, side)
     if not p then
       if stop.view == "split" and side == "base" then
@@ -78,9 +125,9 @@ local function validate_stop(roots, stop, i, drop)
       end
       return nil, ("view '%s' needs a %s file"):format(stop.view, side)
     end
-    local n = M.file_lines(p)
-    if not n then return nil, ("%s file not found: %s"):format(side, p) end
-    paths[side], counts[side] = p, n
+    local side_lines = M.read_lines(p)
+    if not side_lines then return nil, ("%s file not found: %s"):format(side, p) end
+    paths[side], lines[side], counts[side] = p, side_lines, #side_lines
   end
 
   local focus = stop.view == "base" and "base" or "head"
@@ -89,25 +136,43 @@ local function validate_stop(roots, stop, i, drop)
     return nil, ("line %s is outside the %s file (%d lines)"):format(tostring(line), focus, counts[focus])
   end
   local end_line = stop.endLine
+  local label = "stop " .. i
+  local match = usable_match(stop.match, label, warn)
+  local anchored = resolve_anchor(lines[focus], line, match)
+  if not anchored then return nil, unmatched_reason(line, match) end
+  if anchored ~= line then
+    warn(moved_message(label, line, match, anchored))
+    -- The focus range keeps its length: it moves with its first line.
+    if type(end_line) == "number" then end_line = end_line + (anchored - line) end
+    line = anchored
+  end
   if is_nil(end_line) then
     end_line = line
   elseif type(end_line) ~= "number" or end_line < line then
-    drop(("stop %d: endLine %s is invalid; using line %d"):format(i, tostring(end_line), line))
+    warn(("stop %d: endLine %s is invalid; using line %d"):format(i, tostring(end_line), line))
     end_line = line
   elseif end_line > counts[focus] then
-    drop(("stop %d: endLine %d is past the end; using %d"):format(i, end_line, counts[focus]))
+    warn(("stop %d: endLine %d is past the end; using %d"):format(i, end_line, counts[focus]))
     end_line = counts[focus]
   end
 
   local notes = {}
   for j, note in ipairs(type(stop.notes) == "table" and stop.notes or {}) do
-    local problem = note_problem(note, stop.view, counts)
+    local note_label = ("stop %d note %d"):format(i, j)
+    local problem = note_problem(note, stop.view, lines)
+    local note_line, note_match
+    if not problem then
+      note_match = usable_match(note.match, note_label, warn)
+      note_line = resolve_anchor(lines[note.side], note.line, note_match)
+      if not note_line then problem = unmatched_reason(note.line, note_match) end
+    end
     if problem then
-      drop(("stop %d note %d dropped: %s"):format(i, j, problem))
+      drop(("%s dropped: %s"):format(note_label, problem))
     else
+      if note_line ~= note.line then warn(moved_message(note_label, note.line, note_match, note_line)) end
       notes[#notes + 1] = {
         side = note.side,
-        line = note.line,
+        line = note_line,
         kind = note.kind,
         severity = note.kind == "finding" and note.severity or nil,
         text = note.text,
@@ -127,31 +192,38 @@ local function validate_stop(roots, stop, i, drop)
   }
 end
 
---- Validate a decoded tour. Returns (tour, nil, dropped) or (nil, err, dropped);
---- `dropped` lists every note or stop removed, with the reason.
+--- Validate a decoded tour. Returns (tour, nil, dropped, warnings) or
+--- (nil, err, dropped, warnings). `dropped` lists every note or stop removed,
+--- with the reason: the tour needs fixing. `warnings` lists every value that
+--- was corrected and kept: the tour is usable as loaded.
+--- `roots.base` is nil for a head-only tour (no baseRoot in the file).
 function M.validate(raw)
-  local dropped = {}
+  local dropped, warnings = {}, {}
   local function drop(msg) dropped[#dropped + 1] = msg end
-  if type(raw) ~= "table" then return nil, "tour must be a JSON object", dropped end
-  if raw.version ~= 1 then return nil, "unsupported tour version: " .. tostring(raw.version), dropped end
-  if type(raw.headRoot) ~= "string" or type(raw.baseRoot) ~= "string" then
-    return nil, "headRoot and baseRoot are required strings", dropped
+  local function warn(msg) warnings[#warnings + 1] = msg end
+  if type(raw) ~= "table" then return nil, "tour must be a JSON object", dropped, warnings end
+  if raw.version ~= 1 then return nil, "unsupported tour version: " .. tostring(raw.version), dropped, warnings end
+  if type(raw.headRoot) ~= "string" then return nil, "headRoot is required and must be a string", dropped, warnings end
+  -- No baseRoot means a head-only tour: there is no before-side to show.
+  local has_base = not is_nil(raw.baseRoot)
+  if has_base and type(raw.baseRoot) ~= "string" then
+    return nil, "baseRoot must be a string when given", dropped, warnings
   end
   if type(raw.stops) ~= "table" or #raw.stops == 0 then
-    return nil, "stops must be a non-empty array", dropped
+    return nil, "stops must be a non-empty array", dropped, warnings
   end
-  local roots = { head = vim.fs.normalize(raw.headRoot), base = vim.fs.normalize(raw.baseRoot) }
+  local roots = { head = vim.fs.normalize(raw.headRoot), base = has_base and vim.fs.normalize(raw.baseRoot) or nil }
   local stops = {}
   for i, stop in ipairs(raw.stops) do
-    local ok, reason = validate_stop(roots, stop, i, drop)
+    local ok, reason = validate_stop(roots, stop, i, drop, warn)
     if ok then
       stops[#stops + 1] = ok
     else
       drop(("stop %d dropped: %s"):format(i, reason))
     end
   end
-  if #stops == 0 then return nil, "every stop was dropped", dropped end
-  return { title = type(raw.title) == "string" and raw.title or "", roots = roots, stops = stops }, nil, dropped
+  if #stops == 0 then return nil, "every stop was dropped", dropped, warnings end
+  return { title = type(raw.title) == "string" and raw.title or "", roots = roots, stops = stops }, nil, dropped, warnings
 end
 
 --- Read and JSON-decode a tour file. Returns the raw table, or nil plus an error.

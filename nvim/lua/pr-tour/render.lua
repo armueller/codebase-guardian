@@ -22,6 +22,12 @@ function M.start()
     group = augroup,
     callback = function(ev) M.lock_if_base(ev.buf) end,
   })
+  -- A window's own winbar value does not survive showing another buffer in it
+  -- (gd, :edit), so the side labels are put back each time one is shown.
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup,
+    callback = function() M.label_windows() end,
+  })
   -- Split-stop notes are trimmed to the space left on their line, so re-fit them
   -- when the panes change width.
   vim.api.nvim_create_autocmd({ "VimResized", "WinResized" }, {
@@ -58,8 +64,10 @@ function M.ensure_tab()
   state.wins = {}
 end
 
---- Show `path` in `win`. An already-loaded buffer is never reloaded (plain bufload skips SwapExists, so an unloaded one is read with :edit), so the
---- reviewer's unsaved changes survive.
+--- Show `path` in `win`. An already-loaded buffer is shown as it is, so the
+--- reviewer's unsaved changes survive; refresh_buffers is what re-reads files
+--- that changed on disk. An unloaded one is read with :edit, because plain
+--- bufload skips SwapExists.
 local function open_in(win, path)
   local buf = vim.fn.bufadd(path)
   local swap_group = vim.api.nvim_create_augroup("pr-tour-swap", { clear = true })
@@ -80,6 +88,42 @@ local function open_in(win, path)
   end
   M.lock_if_base(buf)
   return buf
+end
+
+--- Re-read every open tour file that changed on disk, so notes are pinned to
+--- the text that is there now. A buffer with unsaved edits is left alone.
+--- Returns the worktree-relative paths of the buffers left alone; a buffer stays
+--- on that list across loads until it is saved or re-read.
+--- The FileChangedShell handler answers for Neovim's "file changed" prompt, which
+--- would otherwise block every later RPC call from the CLI.
+function M.refresh_buffers()
+  local group = vim.api.nvim_create_augroup("pr-tour-refresh", { clear = true })
+  vim.api.nvim_create_autocmd("FileChangedShell", {
+    group = group,
+    callback = function(ev)
+      local keep = vim.bo[ev.buf].modified
+      if keep then state.stale[ev.buf] = true end
+      -- A deleted file cannot be reloaded; its buffer is kept either way.
+      vim.v.fcs_choice = (keep or vim.v.fcs_reason == "deleted") and "" or "reload"
+    end,
+  })
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and state.side_of(vim.api.nvim_buf_get_name(buf)) then
+      pcall(vim.cmd, "silent! checktime " .. buf)
+    end
+  end
+  pcall(vim.api.nvim_del_augroup_by_id, group)
+  local not_reloaded = {}
+  for buf in pairs(state.stale) do
+    if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
+      local _, rel = state.side_of(vim.api.nvim_buf_get_name(buf))
+      not_reloaded[#not_reloaded + 1] = rel
+    else
+      state.stale[buf] = nil
+    end
+  end
+  table.sort(not_reloaded)
+  return not_reloaded
 end
 
 --- True when the tour tab shows exactly this stop's files and nothing else.
@@ -128,12 +172,45 @@ local function build_layout(stop)
   end
 end
 
+--- The text of the bar above a tour pane: which side its file is on. Neovim calls
+--- this (through the winbar option) with the pane's window current, so the label
+--- follows the buffer when the reviewer moves to another file in the same pane.
+function M.winbar()
+  if not state.real_roots.base then return "" end
+  local side, rel = state.side_of(vim.api.nvim_buf_get_name(0))
+  if not side then return "" end
+  local name = rel:gsub("%%", "%%%%")
+  if side == "head" then return "%#PrTourAfter#AFTER%* · " .. name end
+  local at = state.base_sha and (" @ " .. state.base_sha) or ""
+  return "%#PrTourBefore#BEFORE%* · " .. name .. at
+end
+
+local WINBAR = "%{%v:lua.require'pr-tour.render'.winbar()%}"
+
+--- Put the side label on every tour pane, or take it off when the tour has no
+--- before-side (`on` false also takes it off, for clear). Taking it off removes
+--- only the window's own value, so the reviewer's global winbar shows again.
+function M.label_windows(on)
+  if not (state.tab and vim.api.nvim_tabpage_is_valid(state.tab)) then return end
+  local wanted = on ~= false and state.real_roots.base ~= nil
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(state.tab)) do
+    if vim.api.nvim_win_get_config(win).relative == "" then
+      if wanted then
+        vim.api.nvim_set_option_value("winbar", WINBAR, { scope = "local", win = win })
+      else
+        vim.api.nvim_win_call(win, function() vim.cmd("set winbar<") end)
+      end
+    end
+  end
+end
+
 --- Open one file full-width in the tour tab (used by jump). Returns its window.
 function M.show_single(path, side)
   M.ensure_tab()
   local win = reset_windows()
   open_in(win, path)
   state.wins = { [side] = win }
+  M.label_windows()
   return win
 end
 
@@ -256,6 +333,7 @@ function M.show(index)
   state.note_index = 0
   M.ensure_tab()
   if not layout_intact(stop) then build_layout(stop) end
+  M.label_windows()
   decorate(stop)
   local win = state.wins[stop.focus]
   vim.api.nvim_set_current_win(win)

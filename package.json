@@ -1,6 +1,6 @@
 {
   "name": "codebase-guardian",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "Semantic code index + automated validation hooks for TypeScript and Python codebases",
   "type": "module",
   "main": "dist/mcp-server/index.js",
