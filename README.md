@@ -204,8 +204,8 @@ your-project/
 | `/hook-audit` | Analyze validation hook performance — allow/deny/error rates, timing distributions, false positive detection. |
 | `/review-suggestions` | Review and apply accumulated non-blocking suggestions from `.guardian/suggestions.md`. |
 | `/pr-audit <PR#>` | Comprehensive pre-merge PR audit — Guardian-driven duplicate/impact/doc/pattern analysis plus your project's own checklists, run by a fresh subagent and posted as a marker comment. Language-agnostic (TypeScript + Python). Tailor it per project — see [PR Audit Setup](#pr-audit-setup). |
-| `/pr-walkthrough <PR#>` | A reviewer's companion (not a second audit): pins the true before-state, separates mechanical churn from real behavior change, slices the diff into vertical behaviors, and walks you through each one — then drafts and posts your review. See [PR Walkthrough Setup](#pr-walkthrough-setup). |
-| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: each behavior as a tour along its execution path, from the entry point to the result, in real files (full LSP), with before/after side by side where the code changed, short notes pinned to lines and a plain explanation on every stop. You navigate and ask questions in the Claude pane. `/pr-tour step` tours one step of work in progress against a snapshot from before that step; `/pr-tour feature <what>` tours existing code. See [PR Tour Setup](#pr-tour-setup). |
+| `/pr-walkthrough <PR#>` | A reviewer's companion (not a second audit): pins the true before-state, separates mechanical churn from real behavior change, slices the diff into vertical behaviors, and walks you through each one — then drafts and posts your review. Ask "walk me through this function" or "line by line" at any point for a plain explanation of one function. See [PR Walkthrough Setup](#pr-walkthrough-setup). |
+| `/pr-tour <PR#>` | Same analysis as /pr-walkthrough, delivered inside your own Neovim: each behavior as a tour along its execution path, from the entry point to the result, in real files (full LSP), with before/after side by side where the code changed, short notes pinned to lines and a plain explanation on every stop. You navigate and ask questions in the Claude pane. Put the cursor in a function and ask "walk me through this function" (explained in sections) or "line by line"; "put that in the tour" pins it as notes, and "make that a PR comment" drafts it as inline comments for the next reviewer, posted only if you approve. `/pr-tour step` tours one step of work in progress against a snapshot from before that step; `/pr-tour feature <what>` tours existing code. See [PR Tour Setup](#pr-tour-setup). |
 
 ## Validation Hook
 
@@ -528,7 +528,19 @@ The path exists after your first Claude Code session with the plugin installed (
 vim.opt.rtp:append(vim.fn.expand("~/.claude/plugins/data/codebase-guardian-codebase-guardian/app/nvim"))
 ```
 
-`setup()` is optional: the plugin runs it with the defaults on first use. Call `require("pr-tour").setup({ keys = { ... } })` only to change keys. Highlights are overridable: `PrTourNote`, `PrTourFinding`, `PrTourFocus`, and `PrTourBefore` / `PrTourAfter` for the pane labels.
+`setup()` is optional: the plugin runs it with the defaults on first use. Call `require("pr-tour").setup({ keys = { ... } })` only to change keys. 
+
+Every color is a highlight group you can override; each is defined with `default = true`, so a setting in your colorscheme or config wins.
+
+| Group | Colors | Default link |
+|---|---|---|
+| `PrTourNote` | an explanation note (`◀ ...`) | `DiagnosticVirtualTextInfo` |
+| `PrTourNoteSign` | the `▎` mark in the sign column on a line with an explanation | `DiagnosticSignInfo` |
+| `PrTourFinding` | a finding note and its `◆` sign | `DiagnosticWarn` |
+| `PrTourFocus` | the lines a stop is about | `CursorLine` |
+| `PrTourBefore` / `PrTourAfter` | the `BEFORE` / `AFTER` pane labels | `DiffDelete` / `DiffAdd` |
+
+For example: `vim.api.nvim_set_hl(0, "PrTourNote", { link = "Title" })`. Notes are deliberately not linked to `Comment`, so they do not look like the code comments beside them.
 
 You don't need a separate check: if Neovim is missing the plugin, Claude's first `attach` reports it and points back here.
 

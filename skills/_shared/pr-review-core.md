@@ -147,6 +147,89 @@ Write as the reviewer, with their judgment and your legwork. Precise, plain, dir
 - [ ] Post one review (`POST /pulls/:n/reviews`, `event: "COMMENT"`) carrying the summary as `body` and all inline comments in `comments`. Reply to existing bot/reviewer threads separately via `POST /pulls/:n/comments/:id/replies`.
 - [ ] Verify after posting.
 
+## Explaining a function on request
+
+**Only when the reviewer asks.** This is never part of a slice's presentation and never part of what gets posted in Phase 5. It exists because some functions are dense enough that the reviewer wants the whole mechanism explained before moving on.
+
+| The reviewer says something like | Give |
+|---|---|
+| "walk me through this function in plain terms", "explain this function" | Format 1: sectioned |
+| "line by line", "follow the code line by line" | Format 2: line by line |
+
+If it is unclear which they want, give the sectioned one and offer the other in one line.
+
+**The target** is one function. The skill that loaded this file says how to find it. If what the reviewer pointed at is not inside a function (module scope, a type), say so and ask which function they mean. Never guess.
+
+**Read the function before explaining it,** from the side the reviewer is looking at: the head revision for new code, the base revision for old code. Every line number you give must be the real line number in that revision of that file, so it matches what they see. Do not explain from memory of an earlier read.
+
+### Format 1: sectioned
+
+1. **Open with what the function is for,** in one or two sentences: the question it answers or the job it does.
+2. **Split the body into its natural passes or phases** (set up / fill / decide, guard / compute / return). Each one gets:
+   - a bold label with its line range: **Pass 1, lines 24–35: set up empty lists.**
+   - a short paragraph on what it does and why, with a concrete example value where one helps.
+3. **Give a small piece the rest depends on its own short section:** a cache check, an early return, a guard.
+4. **End with who uses the result,** naming the callers.
+
+Example of the shape (the function builds a lookup in three passes):
+
+> `indexByCategory` answers one question ahead of time: for each category, which items can go in each of its positions? It works in three passes.
+>
+> **Pass 1, lines 24–35: set up empty lists.** For every category any item reaches, it counts the category's positions and makes one empty list per position. A category that can't be read gets zero lists, which later marks it as unusable.
+>
+> **Pass 2, lines 36–42: fill the lists.** Each item records which positions it fits. This pass adds the item to each of those lists.
+>
+> **Pass 3, lines 44–50: mark which categories are usable.** A category is usable only if it has at least one position and none of its lists is empty.
+>
+> **Lines 20–21 and 53: the cache.** The result is saved, keyed by the input array, so callers that pass the same array reuse one index.
+>
+> Callers: `listUsableCategories` reads pass 3; `planFill` reads the lists from pass 2.
+
+### Format 2: line by line
+
+1. **Walk the function in source order, from its first line to its last.** Do not skip a chunk because it looks obvious.
+2. **Quote each chunk in a fenced code block with the file's line numbers,** then explain it in one to three plain sentences.
+3. **Chunk by meaning,** not one line per block. Keep a multi-line call together, and a loop header with its first statement. Leave out lines that hold only a closing brace.
+4. **Say what the language does when it is not obvious** and it matters here. In JavaScript, `[].every(...)` is `true`, which is why a `length > 0` check often sits beside it; `?.` silently skips a missing entry.
+5. **Tie a chunk to the domain rule it enforces,** where there is one.
+
+Example of the shape:
+
+> ```ts
+> 20  const cached = indexCache.get(items);
+> 21  if (cached) return cached;
+> ```
+> Has this exact list been indexed before? If so, hand back that result and stop.
+>
+> ```ts
+> 23  const listsByCategory = new Map<string, Item[][]>();
+> ```
+> An empty lookup table: category id → one list of allowed items per position.
+
+### Rules for both formats
+
+- The plain-over-dense rule (Phase 3) applies in full: one claim per sentence, and a domain term is defined the first time it is used.
+- Reuse what the conversation has already established. Do not re-explain a term the reviewer has shown they know.
+- Explain what the code does, as read. If you have a concern about it, state it after the explanation, with a confidence label, not woven into it.
+
+### As inline PR comments
+
+**Only when the reviewer asks** ("make that a PR comment", "split it into inline comments"). A sectioned explanation makes good comments for the *next* reviewer: it explains an unfamiliar function without them having to ask. It is never drafted unasked, and never added to the Phase 5 review unasked.
+
+**There is no PR** in a step review or a feature tour. Say so; there is nothing to post to.
+
+1. **Start from the sectioned version** (Format 1). If the reviewer only saw the line-by-line one, write the sectioned one first and show it.
+2. **One comment per section,** anchored at the section's first line in the head revision of the file.
+3. **Every anchor must fall inside a diff hunk,** or the API rejects the whole review. Check each with the anchored hunk parsing from Phase 5's posting mechanics.
+   - The section's first line is outside every hunk: anchor at the first line of that section that is inside one.
+   - No line of the section is inside a hunk: tell the reviewer, and offer to fold that section's text into the nearest comment that has an anchor.
+   - No line of the function is inside a hunk, or the function exists only in the base revision: inline comments are not possible. Say so, and offer the explanation as one paragraph in the review summary instead.
+4. **Read the PR's existing comments on that file first** (`gh api repos/<owner>/<repo>/pulls/<N>/comments`). When one already explains a section, skip that section or merge into a reply, and tell the reviewer which.
+5. **Each comment stands alone.** It opens with `**Explanation:**`, so the author does not read it as a request for a change. Then the section's label and line range, then its paragraph. It defines its own terms and never refers to another comment ("as above", "see the previous comment").
+6. **Draft all of them and show the reviewer. Post nothing without approval.** They may approve some and not others.
+7. **By default the approved comments join the pending inline comments:** record them in the notes file with file and line, marked as explanations, and post them with the review in Phase 5. They are not findings: leave them out of the summary's ranked lists, and add one line to "How this was reviewed" saying which functions carry explanation comments.
+8. **Post them on their own only if the reviewer asks.** Then it is a separate review (`event: "COMMENT"`, a one-line body naming the function), and every item of Phase 5's posting mechanics applies: re-resolve the head SHA, verify the anchors, let `jq` do the escaping, verify after posting.
+
 ## Blind-spot taxonomy by change kind
 
 The highest-value findings come from asking **"what class of correctness is nobody checking here?"** Automated passes and mechanical-conformance checks both verify *logical* equivalence. Anything that is not logical equivalence is a systematic blind spot.
