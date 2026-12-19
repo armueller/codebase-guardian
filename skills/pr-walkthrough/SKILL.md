@@ -32,4 +32,4 @@ Present each slice as the core's Phase 3 arc, in order, quoting real code from t
 
 - **Number your paragraphs** so the reviewer can reply with "27 yes, 29 no."
 - **Keep formatting simple.** Terminals mangle nested structures. Plain fenced code blocks, short tables, no deep nesting.
-- **When the reviewer asks for a function to be explained** ("walk me through this function", "line by line"), follow the core's "Explaining a function on request". The target is the function they name, or the one you last quoted. Read it from the ref you quoted it from (`git show "<ref>:<path>"`), so the line numbers match what they have already seen. Then return to the slice.
+- **When the reviewer asks for a function to be explained** ("walk me through this function", "line by line"), follow the core's "Explaining a function on request". The target is the function they name, or the one you last quoted. Read it from the ref you quoted it from (`git show "<ref>:<path>"`), so the line numbers match what they have already seen. If they ask for it as PR comments, follow the core's "As inline PR comments". Then return to the slice.

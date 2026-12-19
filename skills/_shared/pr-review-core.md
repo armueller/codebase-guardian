@@ -212,6 +212,24 @@ Example of the shape:
 - Reuse what the conversation has already established. Do not re-explain a term the reviewer has shown they know.
 - Explain what the code does, as read. If you have a concern about it, state it after the explanation, with a confidence label, not woven into it.
 
+### As inline PR comments
+
+**Only when the reviewer asks** ("make that a PR comment", "split it into inline comments"). A sectioned explanation makes good comments for the *next* reviewer: it explains an unfamiliar function without them having to ask. It is never drafted unasked, and never added to the Phase 5 review unasked.
+
+**There is no PR** in a step review or a feature tour. Say so; there is nothing to post to.
+
+1. **Start from the sectioned version** (Format 1). If the reviewer only saw the line-by-line one, write the sectioned one first and show it.
+2. **One comment per section,** anchored at the section's first line in the head revision of the file.
+3. **Every anchor must fall inside a diff hunk,** or the API rejects the whole review. Check each with the anchored hunk parsing from Phase 5's posting mechanics.
+   - The section's first line is outside every hunk: anchor at the first line of that section that is inside one.
+   - No line of the section is inside a hunk: tell the reviewer, and offer to fold that section's text into the nearest comment that has an anchor.
+   - No line of the function is inside a hunk, or the function exists only in the base revision: inline comments are not possible. Say so, and offer the explanation as one paragraph in the review summary instead.
+4. **Read the PR's existing comments on that file first** (`gh api repos/<owner>/<repo>/pulls/<N>/comments`). When one already explains a section, skip that section or merge into a reply, and tell the reviewer which.
+5. **Each comment stands alone.** It opens with `**Explanation:**`, so the author does not read it as a request for a change. Then the section's label and line range, then its paragraph. It defines its own terms and never refers to another comment ("as above", "see the previous comment").
+6. **Draft all of them and show the reviewer. Post nothing without approval.** They may approve some and not others.
+7. **By default the approved comments join the pending inline comments:** record them in the notes file with file and line, marked as explanations, and post them with the review in Phase 5. They are not findings: leave them out of the summary's ranked lists, and add one line to "How this was reviewed" saying which functions carry explanation comments.
+8. **Post them on their own only if the reviewer asks.** Then it is a separate review (`event: "COMMENT"`, a one-line body naming the function), and every item of Phase 5's posting mechanics applies: re-resolve the head SHA, verify the anchors, let `jq` do the escaping, verify after posting.
+
 ## Blind-spot taxonomy by change kind
 
 The highest-value findings come from asking **"what class of correctness is nobody checking here?"** Automated passes and mechanical-conformance checks both verify *logical* equivalence. Anything that is not logical equivalence is a systematic blind spot.

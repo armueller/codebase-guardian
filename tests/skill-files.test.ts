@@ -53,6 +53,17 @@ describe('shared PR review core', () => {
     assert.ok(tour.includes('put that in the tour'), 'pr-tour must say how an explanation becomes notes');
   });
 
+  it('turns a sectioned explanation into inline PR comments only on request and only after approval', () => {
+    const tour = read('pr-tour/SKILL.md');
+    const part = core.split('### As inline PR comments')[1]?.split(/\n##+ /)[0] ?? '';
+    for (const rule of ['Only when the reviewer asks', 'inside a diff hunk', '**Explanation:**', 'Post nothing without approval', 'There is no PR']) {
+      assert.ok(part.includes(rule), `the inline-comments part is missing: ${rule}`);
+    }
+    for (const [name, skill] of [['pr-walkthrough', walkthrough], ['pr-tour', tour]] as const) {
+      assert.ok(skill.includes('"As inline PR comments"'), `${name} does not point to the inline-comments part`);
+    }
+  });
+
   it('does not duplicate a heading across the two files', () => {
     const shared = headings(walkthrough).filter((h) => headings(core).includes(h));
     assert.deepEqual(shared, []);
